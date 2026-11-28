@@ -2,6 +2,15 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   
   <url>
+    <loc>https://code.idea4j.com/2026/11/29/2026-Nextjs%E5%8D%87%E7%BA%A7%E8%BF%9B%E5%85%A5CI%E4%B8%8EAgent%E4%BA%A4%E6%8E%A5%E8%BE%B9%E7%95%8C/</loc>
+    
+    <lastmod>2026-11-28</lastmod>
+    
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  
+  <url>
     <loc>https://code.idea4j.com/2026/11/28/2026-Cloudflare%E5%93%8D%E5%BA%94Cookie%E5%8C%B9%E9%85%8D%E4%B8%8E%E9%98%B6%E6%AE%B5%E5%BF%AB%E7%85%A7/</loc>
     
     <lastmod>2026-11-28</lastmod>
@@ -4863,6 +4872,20 @@
   
   <url>
     <loc>https://code.idea4j.com/tags/%E8%BE%B9%E7%BC%98%E8%AE%A1%E7%AE%97/</loc>
+    <lastmod>2026-11-28</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.2</priority>
+  </url>
+  
+  <url>
+    <loc>https://code.idea4j.com/tags/%E7%BC%96%E7%A0%81%E6%99%BA%E8%83%BD%E4%BD%93/</loc>
+    <lastmod>2026-11-28</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.2</priority>
+  </url>
+  
+  <url>
+    <loc>https://code.idea4j.com/tags/%E4%BE%9D%E8%B5%96%E5%8D%87%E7%BA%A7/</loc>
     <lastmod>2026-11-28</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.2</priority>

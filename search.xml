@@ -4,6 +4,41 @@
   
     
     <entry>
+      <title>Next.js 16.5 RC 把升级带进 CI：先评估，再让 agent 修改代码</title>
+      <link href="/2026/11/29/2026-Nextjs%E5%8D%87%E7%BA%A7%E8%BF%9B%E5%85%A5CI%E4%B8%8EAgent%E4%BA%A4%E6%8E%A5%E8%BE%B9%E7%95%8C/"/>
+      <url>/2026/11/29/2026-Nextjs%E5%8D%87%E7%BA%A7%E8%BF%9B%E5%85%A5CI%E4%B8%8EAgent%E4%BA%A4%E6%8E%A5%E8%BE%B9%E7%95%8C/</url>
+      
+        <content type="html"><![CDATA[<p>定时检查框架新版本，与让智能体修改项目，是两种风险不同的任务。前者需要判断是否存在合适目标，后者会安装依赖、改动代码并运行检查。如果不把它们分开，原本只想了解“需不需要升级”的任务，也可能提前执行项目里的代码。</p><p>Next.js 在 UTC 2026 年 11 月 28 日 16:13 发布 <code>16.5.0-rc.0</code>，北京时间为 11 月 29 日 00:13，处于本次写作的过去 24 小时内。发布说明收录 <code>next upgrade --ci</code> 的设置流程，以及 CI 交接文件、模型选择和凭据登记等改动。</p><p>这是 RC 预发布版本，对应的 agent 升级指南仍标为 experimental。本文依据固定 RC 标签下的文档和代码分析，没有在这个 Hexo 博客中运行升级命令、安装 Next.js、登记密钥或创建升级工作流。</p><span id="more"></span><h2 id="背景：交互式升级不能原样搬进定时任务"><a href="#背景：交互式升级不能原样搬进定时任务" class="headerlink" title="背景：交互式升级不能原样搬进定时任务"></a>背景：交互式升级不能原样搬进定时任务</h2><p>现有 <code>next upgrade --agent</code> 会根据策略准备迁移指南和任务，再交给编码智能体。交互式终端可以让用户选择工具、模型和执行方式，定时运行的 CI 却不能依赖有人在终端回答这些问题。</p><p>新的 <code>--ci</code> 设置流程负责准备 GitHub Actions 接入。它通过 GitHub CLI 打开一条添加工作流的拉取请求，询问升级策略、托管 agent、模型等信息，并引导管理员登记所需凭据。工作流合并后默认每天运行，也可以手动触发。</p><p>设置过程有明确前提：GitHub.com 的 <code>origin</code>、已登录且具备相应仓库权限的 GitHub CLI，以及使用 npm、pnpm 或 Yarn 1 的单个应用。默认分支上需要有与 <code>package.json</code> 配套提交的一份锁文件；Workspaces、Yarn 2 及以后版本、Bun 暂不在该设置流程的支持范围内。</p><p>因此，它还不是适合所有 monorepo 直接套用的通用升级机器人。团队应先核对项目形态，再讨论是否值得接入，不能因为应用使用 Next.js 就推断该命令一定适用。</p><h2 id="核心分析：先产出评估结果，再交接修改任务"><a href="#核心分析：先产出评估结果，再交接修改任务" class="headerlink" title="核心分析：先产出评估结果，再交接修改任务"></a>核心分析：先产出评估结果，再交接修改任务</h2><p>RC 代码中的 CI 路径，会把评估结果写进交接文件，而不是直接在本机终端启动 agent。适合升级时，结果包含当前版本、目标版本和准备好的任务；不适合继续时，则写入状态及原因。</p><p>这让“没有执行修改”不再只有一种解释：</p><table><thead><tr><th>评估结果</th><th>应怎样理解</th></tr></thead><tbody><tr><td><code>ready</code></td><td>已准备好目标和任务，可以进入后续执行</td></tr><tr><td><code>unaffected</code></td><td>当前策略下无需升级</td></tr><tr><td><code>blocked</code></td><td>存在阻止继续的条件，需要读取原因</td></tr><tr><td><code>unknown</code></td><td>无法确定结果，不能直接当成已经安全或已经最新</td></tr></tbody></table><p>对维护者，后两种情况尤其值得单独记录。如果监控只统计有没有新拉取请求，元数据读取异常与确实无需升级，都可能表现为“今天什么也没发生”。应把评估原因纳入检查记录，避免长时间失效的任务看起来仍然安静运行。</p><p>固定 RC 代码还对定时评估做了针对性处理：不在该路径加载应用配置，因为配置文件可能执行项目代码；识别包管理器时优先读取锁文件，避免仅为判断包管理器就运行可能进入仓库自定义路径的命令。</p><p>这些措施缩小了评估阶段的执行范围，但不代表整个升级过程不运行项目代码。后续安装依赖、执行构建和测试仍需分别考虑权限、网络与凭据暴露。评估阶段更克制，与修改阶段已经隔离安全，不是同一个结论。</p><h2 id="固定工作流与固定-CLI，各自解决什么问题"><a href="#固定工作流与固定-CLI，各自解决什么问题" class="headerlink" title="固定工作流与固定 CLI，各自解决什么问题"></a>固定工作流与固定 CLI，各自解决什么问题</h2><p>设置生成的 <code>.github/workflows/next-upgrade.yml</code> 会把复用工作流固定到某个提交，并记录所用的 Next.js CLI 版本。这两项信息有助于复核某次升级由什么自动化逻辑作出判断，不必让定时任务每次都隐式采用最新工具。</p><p>固定版本也有维护成本。RC 中的评估逻辑会检查目标版本是否跨出了固定 CLI 自身的大版本范围；遇到这种情况，会返回阻塞原因，要求维护者更新工作流里的相应版本配置。旧工具内置的指南不能被想当然地当成未来大版本的迁移依据。</p><p>这给平台团队一个实际启示：升级机器人本身也需要升级。检查清单不应只有业务应用的版本，还要包含工作流固定提交、CLI 版本、所选策略以及最近一次可解释的评估结果。</p><p>策略也需要先说清楚。<code>security</code> 与 <code>latest</code> 解决的不是同一个问题：前者面向受影响的稳定版本选择适合的安全目标，后者按文档规则选择更新目标。RC、beta 等预发布渠道与 canary 的处理也有区别。不要把“选择 latest”简化为所有安装都会继续沿同一预发布渠道升级。</p><h2 id="凭据配置会改变外部状态，不能当成只读检查"><a href="#凭据配置会改变外部状态，不能当成只读检查" class="headerlink" title="凭据配置会改变外部状态，不能当成只读检查"></a>凭据配置会改变外部状态，不能当成只读检查</h2><p>指南列出了两项仓库 secret，分别承担 agent 调用和结果发布的职责：</p><table><thead><tr><th>Secret</th><th>官方文档描述的用途</th></tr></thead><tbody><tr><td><code>NEXT_UPGRADE_AGENT_CREDENTIAL</code></td><td>Codex 或 Claude Code 对应的 API key</td></tr><tr><td><code>NEXT_UPGRADE_PUBLISH_TOKEN</code></td><td>对目标仓库 Contents、Pull requests 具备读写权限的细粒度个人访问令牌</td></tr></tbody></table><p>设置工具可以引导录入并通过 <code>gh secret set</code> 保存，也允许跳过后再配置。隐藏输入有助于避免直接显示凭据，但不能替代对令牌权限、仓库范围、有效期和轮换方式的管理。</p><p>同样，这两个名字区分了用途，不足以证明它们在执行期间已经实现了完整隔离。评估接入方案时，应审查具体固定工作流如何传递凭据、哪些步骤能访问它们，而不是从变量命名推断安全属性。</p><p>由于设置过程会创建分支或拉取请求、写入仓库 secret，命令本身不是无副作用的诊断。接入前应取得对应仓库和费用权限的授权，也不应把真实密钥粘贴到公开讨论或博客示例中。</p><h2 id="实践启示：agent-修改代码，工作流管理-GitHub-操作"><a href="#实践启示：agent-修改代码，工作流管理-GitHub-操作" class="headerlink" title="实践启示：agent 修改代码，工作流管理 GitHub 操作"></a>实践启示：agent 修改代码，工作流管理 GitHub 操作</h2><p>CI 交接提示要求 agent 在当前 checkout 中留下经过验证的修改，不自行创建 worktree、提交、推送或打开拉取请求，由工作流处理 GitHub 操作。提示还列出会被丢弃的结果，包括改动 <code>.github</code>、<code>.gitmodules</code>，增加符号链接或子模块，以及改变文件模式等。</p><p>这是一组明确的执行约定，不能仅凭提示文本就推导出所有约束都已获得完整安全保证。本文核对的是 RC 中的交接设计，没有在测试仓库验证整套托管工作流的强制执行效果。</p><p>官方指南描述的运行流程还会先检查是否已有前次升级拉取请求；存在时停止继续创建任务，避免重复积累升级分支。确有升级可做时，再由托管 agent 修改并验证应用，最终打开变更供人审查。</p><p>团队验收时应关注拉取请求里的实际证据：依赖与锁文件是否一致、迁移改动是否符合项目约定、哪些检查执行成功、哪些检查未能运行，以及关键业务路径是否仍需人工验证。不能把“agent 已验证”当成应用所有功能已经回归通过，更不能把创建拉取请求理解成获准自动部署。</p><h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>这次 RC 更新把升级评估、任务交接和 GitHub 操作分出了更清楚的职责。它的价值不只是少写一份定时工作流，还在于让“无需升级”“无法判断”和“可以开始修改”成为可以记录、可以解释的不同结果。</p><p>准备接入时，先核对支持范围、固定工具版本和凭据权限，再在隔离仓库中验证完整流程。最终是否合并、是否部署，仍应由项目已有的审查和发布标准决定。</p><h2 id="参考来源"><a href="#参考来源" class="headerlink" title="参考来源"></a>参考来源</h2><ul><li><a href="https://github.com/vercel/next.js/releases/tag/v16.5.0-rc.0">Next.js v16.5.0-rc.0 发布说明</a>，用于核对本次发布时间及收录改动。</li><li><a href="https://github.com/vercel/next.js/blob/v16.5.0-rc.0/docs/01-app/02-guides/upgrading/agent-upgrade.mdx">固定 RC 标签：Upgrade with a coding agent</a>，用于核对支持范围、设置流程、策略和凭据。</li><li><a href="https://github.com/vercel/next.js/blob/v16.5.0-rc.0/packages/next/src/cli/next-upgrade.ts">固定 RC 标签：next-upgrade.ts</a>，用于核对 CI 评估、交接内容和跨大版本限制。</li><li><a href="https://github.com/vercel/next.js/pull/102427">CI 交接改动及回归测试 #102427</a>，由 RC 收录的 <a href="https://github.com/vercel/next.js/pull/102510">#102510</a> 回移到 16.5 分支；本文没有运行这些上游测试。</li></ul><p>资料核对日期为 2026 年 11 月 29 日。本文分析的是 RC 和实验性升级能力，不代表稳定版本承诺。</p>]]></content>
+      
+      
+      <categories>
+          
+          <category> 开发工具 </category>
+          
+          <category> 工程实践 </category>
+          
+      </categories>
+      
+      
+        <tags>
+            
+            <tag> CI/CD </tag>
+            
+            <tag> GitHub Actions </tag>
+            
+            <tag> Next.js </tag>
+            
+            <tag> 编码智能体 </tag>
+            
+            <tag> 依赖升级 </tag>
+            
+        </tags>
+      
+    </entry>
+    
+    
+    
+    <entry>
       <title>Cloudflare 新增响应 Cookie 匹配：同名数组、raw 字段与规则阶段该怎样理解</title>
       <link href="/2026/11/28/2026-Cloudflare%E5%93%8D%E5%BA%94Cookie%E5%8C%B9%E9%85%8D%E4%B8%8E%E9%98%B6%E6%AE%B5%E5%BF%AB%E7%85%A7/"/>
       <url>/2026/11/28/2026-Cloudflare%E5%93%8D%E5%BA%94Cookie%E5%8C%B9%E9%85%8D%E4%B8%8E%E9%98%B6%E6%AE%B5%E5%BF%AB%E7%85%A7/</url>
