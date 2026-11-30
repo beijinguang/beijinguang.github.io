@@ -4,6 +4,41 @@
   
     
     <entry>
+      <title>Next.js 澄清 Turbopack 分块阈值：400000 字节不是网络传输大小</title>
+      <link href="/2026/11/30/2026-Turbopack%E5%88%86%E5%9D%97%E9%98%88%E5%80%BC%E4%B8%8E%E4%BB%A3%E7%A0%81%E4%BD%93%E7%A7%AF%E5%8F%A3%E5%BE%84/"/>
+      <url>/2026/11/30/2026-Turbopack%E5%88%86%E5%9D%97%E9%98%88%E5%80%BC%E4%B8%8E%E4%BB%A3%E7%A0%81%E4%BD%93%E7%A7%AF%E5%8F%A3%E5%BE%84/</url>
+      
+        <content type="html"><![CDATA[<p>看到 <code>maxChunkSize</code> 从文档中的一百万变成四十万，很容易以为构建器突然把包体限制缩小了六成。但如果两组数字采用不同计量口径，直接比较就会得出错误结论。</p><p>Next.js 于 UTC 2026 年 11 月 29 日 23:47 发布 <code>16.5.0-canary.73</code>，北京时间为 11 月 30 日 07:47，位于本次写作的过去 24 小时内。发布说明收录 #102540，把 Turbopack 分块默认值统一定义和描述为 minify 后的代码大小。</p><p>上游明确说明，这次改动没有改变各配置下实际解析得到的默认值。它主要纠正文档和代码基准的表达方向，不是一项新的跑分结果。本文依据固定 canary 标签的文档、代码和上游测试分析，没有在这个 Hexo 博客中安装 Next.js 或运行 Turbopack 性能测试。</p><span id="more"></span><h2 id="背景：分块器要权衡请求数量与代码复用"><a href="#背景：分块器要权衡请求数量与代码复用" class="headerlink" title="背景：分块器要权衡请求数量与代码复用"></a>背景：分块器要权衡请求数量与代码复用</h2><p>JavaScript 分块不只是把大文件切小。更积极地合并，可以减少首次访问的请求数；保留较小的共享块，则可能让用户跨页面导航时复用已加载代码。适合首页冷启动的选择，不一定适合连续访问多个页面的用户。</p><p><code>experimental.turbopackChunking</code> 提供一组生产构建参数，调整合并、拆分和请求成本的假设。它仍是实验性配置，不宜只凭一个阈值就判断某个应用已经得到最优结果。</p><p>本次澄清的重要性在于，调参前必须先知道数字度量的是什么。源码文件、minify 后的 JavaScript，以及经过 gzip 或 Brotli 压缩的传输内容，不能混成同一个“包大小”。</p><h2 id="核心分析：minify-后，但尚未经过传输压缩"><a href="#核心分析：minify-后，但尚未经过传输压缩" class="headerlink" title="核心分析：minify 后，但尚未经过传输压缩"></a>核心分析：minify 后，但尚未经过传输压缩</h2><p>固定版本文档将默认计量描述为未经过传输压缩、但已经 minify 的代码字节数。默认模式下，Turbopack 先精简各模块代码，再用于分块大小计算。</p><p>这里的 minify 是代码层面的精简，与 HTTP 传输时使用 gzip、Brotli 不是同一件事。因此，<code>maxChunkSize: 400000</code> 不能读成“浏览器最多下载 400000 字节”，也不能拿网络面板里的压缩后传输大小直接与它逐项对照。</p><p>源码目录中的文件大小也不是这个阈值的直接输入口径。项目会经过转换、优化和模块组织；判断某条路由的实际成本，还要观察最终产物、页面需要的块，以及浏览器真正请求了哪些资源。</p><p>对于性能报告，更清楚的做法是分别标注构建代码体积与传输体积，再记录是否启用了内容压缩、是否命中缓存。只有写清条件，数字之间才有可比性。</p><h2 id="2-5-倍换算只作用于默认值"><a href="#2-5-倍换算只作用于默认值" class="headerlink" title="2.5 倍换算只作用于默认值"></a>2.5 倍换算只作用于默认值</h2><p>此前，默认值基准写成未 minify 的大小，然后在先 minify 再分块时按 40% 缩小。此次调整将方向翻转：以 minify 后的值为基准，未采用该模式时，默认大小和请求成本按 2.5 倍放大。</p><p>下面列出几项容易影响判断的默认值，单位均为字节：</p><table><thead><tr><th>参数</th><th align="right">minify 后计量的默认值</th><th align="right">未 minify 计量时的默认值</th></tr></thead><tbody><tr><td><code>minChunkSize</code></td><td align="right">20000</td><td align="right">50000</td></tr><tr><td><code>maxMergeChunkSize</code></td><td align="right">80000</td><td align="right">200000</td></tr><tr><td><code>maxChunkSize</code></td><td align="right">400000</td><td align="right">1000000</td></tr><tr><td><code>maxServerChunkSize</code></td><td align="right">4000000</td><td align="right">10000000</td></tr></tbody></table><p>固定版本中，设置 <code>experimental.turbopackMinifyBeforeChunking: false</code>，或者关闭 minification，会使用未 minify 的计量方式。表中的倍数是默认参数的换算规则，不是在宣称每个项目的代码都能刚好缩小到 40%。</p><p>更容易漏掉的是显式覆盖。用户填写的阈值不会自动乘以 2.5，<code>0</code> 这样的特殊值也保留其含义。例如，一个项目显式配置了 <code>maxChunkSize: 400000</code>，再关闭先 minify 再分块，并不会自动获得一百万字节的上限。此时，四十万仍是用户提供的值，只是它面对的代码计量口径变了。</p><p>因此，复制整段默认配置到仓库里，不一定比省略配置更稳妥。它可能把原本会随模式换算的默认值，变成一组固定覆盖值。维护者应记录哪些参数确实经过测试、为什么需要覆盖，避免把文档示例无差别固化。</p><h2 id="最大块大小并非不可突破的硬限制"><a href="#最大块大小并非不可突破的硬限制" class="headerlink" title="最大块大小并非不可突破的硬限制"></a>最大块大小并非不可突破的硬限制</h2><p><code>maxChunkSize</code> 在文档中是尽力而为的估算上限。单个模块本身就大于阈值时，仍可能产生更大的块。为满足最大块限制，分块器也可能生成小于最小值的块，或超过每组块数量的目标。</p><p>参数之间还存在一致性约束。客户端最大块大小至少应为最小块大小的三倍，合并上限也不能超过最大块大小。不一致的配置可能被调整并发出警告。</p><p>这与前文的“显式值不参与倍数换算”并不冲突。前者说的是配置归一化，后者说的是计量模式换算。上游单元测试就保留了一个例子：最小块大小为 20000、显式最大值为 50000 时，归一化后的最大值成为 60000。</p><p>客户端与服务端也使用不同参数。不能因为浏览器侧块满足了目标，就推断 Node.js 或 Edge 产物具有同样的分块策略；也不应把服务端产物体积直接记作用户首屏下载量。</p><h2 id="请求成本参数不是带宽账单"><a href="#请求成本参数不是带宽账单" class="headerlink" title="请求成本参数不是带宽账单"></a>请求成本参数不是带宽账单</h2><p>文档中的 <code>requestCost</code> 是为新增请求估算的代码字节等价成本，参与合并取舍。minify 计量下默认值为 80000，未 minify 计量下对应 200000。它不是一次请求实际消耗的流量，更不是云平台计费单价。</p><p>调高这个假设，通常会让合并更积极；但真实收益仍取决于用户网络、缓存和导航行为。不能因为请求数少了，就直接宣布总耗时降低，也不能因为单个文件变小，就认定重复下载减少。</p><p>这次改动本身没有改变实际默认结果，更没有给所有应用承诺同一比例的体积或速度收益。团队若看到升级前后产物变化，应继续核对其他提交、依赖、构建模式和显式配置，而不是只依据文档数字变化归因。</p><h2 id="实践启示：先统一测量条件，再决定是否调参"><a href="#实践启示：先统一测量条件，再决定是否调参" class="headerlink" title="实践启示：先统一测量条件，再决定是否调参"></a>实践启示：先统一测量条件，再决定是否调参</h2><p>准备评估这些配置时，可以先固定依赖、内容和构建环境，记录 Next.js 版本、是否启用 minification、是否先 minify 再分块，以及仓库里有哪些显式覆盖。</p><p>随后分别观察代表性入口的冷启动和跨页面导航，记录需要加载的块、实际传输体积与缓存命中情况。关键路由应保留功能回归检查，不能让包体优化掩盖懒加载或运行时错误。上述是根据配置语义提出的验证建议，不是本文已完成的项目测试。</p><p>若配置发生自动调整，应先读构建警告，再追查是哪组参数冲突。不要把期望值留在配置文件里，就假定构建器最终一定按原值执行。</p><h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>这条更新的价值，是让文档数字更接近默认情况下真正使用的口径。四十万与一百万之间的关系，首先是 minify 计量模式的换算，而不是新的性能提升幅度。</p><p>在分块调优前，先分清源码大小、精简后代码大小和网络传输大小，再区分默认值、显式覆盖与归一化结果。这样得到的性能结论，才更容易复现和解释。</p><h2 id="参考来源"><a href="#参考来源" class="headerlink" title="参考来源"></a>参考来源</h2><ul><li><a href="https://github.com/vercel/next.js/releases/tag/v16.5.0-canary.73">Next.js v16.5.0-canary.73 发布说明</a>，用于核对近期版本、发布时间及收录改动。</li><li><a href="https://github.com/vercel/next.js/pull/102540">上游改动 #102540：document chunking defaults as minified sizes</a>，明确说明实际解析得到的默认值不变。</li><li><a href="https://github.com/vercel/next.js/blob/v16.5.0-canary.73/docs/01-app/03-api-reference/05-config/01-next-config-js/turbopackChunking.mdx">固定标签：turbopackChunking 文档</a>，用于核对计量单位、阈值和请求成本语义。</li><li><a href="https://github.com/vercel/next.js/blob/v16.5.0-canary.73/crates/next-core/src/chunk_size_defaults.rs">固定标签：ChunkSizeDefaults 实现及单元测试</a>，用于核对默认换算、显式覆盖和归一化示例；本文没有运行这些上游测试。</li></ul><p>资料核对日期为 2026 年 11 月 30 日。本文分析的是 canary 预发布版本与实验性配置，不代表当前所有稳定版的行为。</p>]]></content>
+      
+      
+      <categories>
+          
+          <category> 开发工具 </category>
+          
+          <category> 工程实践 </category>
+          
+      </categories>
+      
+      
+        <tags>
+            
+            <tag> Next.js </tag>
+            
+            <tag> 性能分析 </tag>
+            
+            <tag> 配置管理 </tag>
+            
+            <tag> Turbopack </tag>
+            
+            <tag> 构建优化 </tag>
+            
+        </tags>
+      
+    </entry>
+    
+    
+    
+    <entry>
       <title>Next.js 16.5 RC 把升级带进 CI：先评估，再让 agent 修改代码</title>
       <link href="/2026/11/29/2026-Nextjs%E5%8D%87%E7%BA%A7%E8%BF%9B%E5%85%A5CI%E4%B8%8EAgent%E4%BA%A4%E6%8E%A5%E8%BE%B9%E7%95%8C/"/>
       <url>/2026/11/29/2026-Nextjs%E5%8D%87%E7%BA%A7%E8%BF%9B%E5%85%A5CI%E4%B8%8EAgent%E4%BA%A4%E6%8E%A5%E8%BE%B9%E7%95%8C/</url>
