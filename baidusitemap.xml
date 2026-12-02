@@ -2,6 +2,15 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   
   <url>
+    <loc>https://code.idea4j.com/2026/12/02/2026-Workers%E5%8E%9F%E7%94%9FTemporal%E4%B8%8E%E6%97%A5%E6%9C%9F%E6%97%B6%E5%8C%BA%E8%AF%AD%E4%B9%89/</loc>
+    
+    <lastmod>2026-12-01</lastmod>
+    
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  
+  <url>
     <loc>https://code.idea4j.com/2026/12/01/2026-npm%E6%9A%82%E5%AD%98%E5%8C%85%E6%89%B9%E9%87%8F%E5%AE%A1%E6%89%B9%E4%B8%8E%E9%83%A8%E5%88%86%E5%A4%B1%E8%B4%A5%E6%81%A2%E5%A4%8D/</loc>
     
     <lastmod>2026-12-01</lastmod>
@@ -4925,6 +4934,20 @@
   
   <url>
     <loc>https://code.idea4j.com/tags/%E5%8F%91%E5%B8%83%E7%AE%A1%E7%90%86/</loc>
+    <lastmod>2026-12-01</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.2</priority>
+  </url>
+  
+  <url>
+    <loc>https://code.idea4j.com/tags/Temporal/</loc>
+    <lastmod>2026-12-01</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.2</priority>
+  </url>
+  
+  <url>
+    <loc>https://code.idea4j.com/tags/%E6%97%B6%E5%8C%BA/</loc>
     <lastmod>2026-12-01</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.2</priority>

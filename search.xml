@@ -4,6 +4,41 @@
   
     
     <entry>
+      <title>Workers 原生支持 Temporal：先分清“明天”与“24 小时后”</title>
+      <link href="/2026/12/02/2026-Workers%E5%8E%9F%E7%94%9FTemporal%E4%B8%8E%E6%97%A5%E6%9C%9F%E6%97%B6%E5%8C%BA%E8%AF%AD%E4%B9%89/"/>
+      <url>/2026/12/02/2026-Workers%E5%8E%9F%E7%94%9FTemporal%E4%B8%8E%E6%97%A5%E6%9C%9F%E6%97%B6%E5%8C%BA%E8%AF%AD%E4%B9%89/</url>
+      
+        <content type="html"><![CDATA[<p>“明天上午九点”和“24 小时后”看起来接近，但在切换夏令时的地区，它们可能指向不同的时刻。日期代码的难点往往不在格式化，而在一开始就没有说清业务要表达什么。</p><p>Cloudflare 在 2026 年 12 月 1 日的官方更新中宣布，Workers 已支持 Temporal API。兼容日期为 <code>2026-12-01</code> 或之后的 Worker 默认启用；使用更早兼容日期的项目，可以通过 <code>temporal</code> 标志选择启用。公告只标注发布日期，本文不推定其具体发布时间。</p><p>这条近两天的更新，让部分日期计算可以使用运行时原生能力，而不必为这些操作额外打包日期库。但它不意味着所有日期库都可以立即删除，也不意味着浏览器、Node.js 和测试工具已经具备相同支持。更重要的变化，是开发者终于可以用不同类型，区分时刻、日期和带时区的日历时间。</p><span id="more"></span><h2 id="背景：原生支持由兼容配置决定"><a href="#背景：原生支持由兼容配置决定" class="headerlink" title="背景：原生支持由兼容配置决定"></a>背景：原生支持由兼容配置决定</h2><p>对已有 Worker，应先检查当前兼容日期和兼容标志，而不是只看今天的日历日期。旧项目可以在原配置中合并下面的标志，不必仅为试用 Temporal 就立即调整整份兼容日期：</p><figure class="highlight toml"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">compatibility_flags</span> = [<span class="string">&quot;temporal&quot;</span>]</span><br></pre></td></tr></table></figure><p>这只是配置片段。如果项目已经有其他标志，应在现有列表中添加，不能直接覆盖。官方兼容标志文档还列出了用于禁用的 <code>no_temporal</code>，因此排查可用性时，也要检查是否存在显式关闭配置。</p><p>更新兼容日期是另一条路径，但它可能同时启用截至该日期的多项运行时变化。Cloudflare 建议检查相应兼容变更，并测试项目后再部署。不要把“为了使用一个新 API”误认为“其余行为一定保持不变”。</p><p>本文没有修改该博客的 Cloudflare 配置，也没有部署 Worker。一次本地只读检查中，当前 Node.js 没有暴露 Temporal，即使传入实验标志也未能运行示例。下文代码依据官方 API 文档说明，未在 Workers 环境中执行验证。</p><h2 id="核心分析：先选类型，再做转换"><a href="#核心分析：先选类型，再做转换" class="headerlink" title="核心分析：先选类型，再做转换"></a>核心分析：先选类型，再做转换</h2><p>Temporal 提供的并非一个更大的 Date，而是一组表达范围不同的类型。可以先从业务问题出发选择：</p><table><thead><tr><th>要表达的信息</th><th>适合考虑的类型</th><th>不应暗中补入什么</th></tr></thead><tbody><tr><td>已确定的某个时刻</td><td><code>Temporal.Instant</code></td><td>不需要附加某地的日历视角</td></tr><tr><td>某地发生事件的日期与钟表时间</td><td><code>Temporal.ZonedDateTime</code></td><td>不能省略所依赖的时区</td></tr><tr><td>只有年、月、日的业务日期</td><td><code>Temporal.PlainDate</code></td><td>不要随意补成 UTC 午夜</td></tr><tr><td>只有钟表时间，例如营业时段起点</td><td><code>Temporal.PlainTime</code></td><td>不要假装它已对应某个具体时刻</td></tr></tbody></table><p>名称中带 Plain 的类型不附带时区。一个只表示日期的值，不应仅为了保存或比较，就被转换成带时区的午夜时间戳；否则转换到其他地区时，可能改变用户看到的日期含义。</p><p>反过来，已经确定的会议时刻，可以先保存为 Instant，再按展示需求转换。下面的例子表达一个固定时刻，并生成上海时区的日历视角：</p><figure class="highlight js"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">const</span> meeting = <span class="title class_">Temporal</span>.<span class="property">Instant</span>.<span class="title function_">from</span>(<span class="string">&quot;2026-12-15T14:30:00Z&quot;</span>);</span><br><span class="line"><span class="keyword">const</span> inShanghai = meeting.<span class="title function_">toZonedDateTimeISO</span>(<span class="string">&quot;Asia/Shanghai&quot;</span>);</span><br><span class="line"><span class="keyword">const</span> display = inShanghai.<span class="title function_">toString</span>();</span><br></pre></td></tr></table></figure><p>转换改变的是该时刻的地区表达，不是把会议重新安排到另一个时刻。实际界面如何本地化格式、使用哪个时区，仍需要由应用决定。请求中检测出的地区信息可以帮助展示，但不应被直接当成用户主动保存的时区偏好。</p><h2 id="“加一天”与“加-24-小时”是两种业务规则"><a href="#“加一天”与“加-24-小时”是两种业务规则" class="headerlink" title="“加一天”与“加 24 小时”是两种业务规则"></a>“加一天”与“加 24 小时”是两种业务规则</h2><p>对于 <code>Temporal.ZonedDateTime</code>，日期单位采用日历运算，时间单位采用实际经过时间的运算。跨越夏令时变化时，加一天通常保持本地钟表时间，而加 24 小时强调经过完整的 24 个小时。</p><p>因此，下面两个表达式不应被当成永远等价：</p><figure class="highlight js"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">const</span> nextCalendarDay = start.<span class="title function_">add</span>(&#123; <span class="attr">days</span>: <span class="number">1</span> &#125;);</span><br><span class="line"><span class="keyword">const</span> after24Hours = start.<span class="title function_">add</span>(&#123; <span class="attr">hours</span>: <span class="number">24</span> &#125;);</span><br></pre></td></tr></table></figure><p>这里的 <code>start</code> 假设是已选定时区的 ZonedDateTime。这是语义对照片段，不是完整程序。TC39 的 API 文档给出了跨夏令时的例子：日历上的下一天，实际可能只经过 23 小时；按 24 小时相加，则可能到达不同的本地钟表时间。</p><p>排班、每天固定时间的提醒，通常需要先定义日历和地区规则；限时任务或经过时间判断，则需要明确时长语义。类型和 API 可以帮助表达区别，却不能替业务选择规则。</p><p>“下个月同一天”也有类似问题。月份长短不同，某些目标日期并不存在，应用要决定是约束到有效日期，还是拒绝这次计算。官方文档提供相应 overflow 选项，迁移时应把这类边界加入测试，而不是只验证月中日期。</p><h2 id="原生对象不可变，但错误假设仍然需要改"><a href="#原生对象不可变，但错误假设仍然需要改" class="headerlink" title="原生对象不可变，但错误假设仍然需要改"></a>原生对象不可变，但错误假设仍然需要改</h2><p>Cloudflare 文档说明，Temporal 对象不可变，运算返回新的对象。把结果保存在另一个变量中，有助于减少共享日期值被意外修改的问题；但如果忽略返回值，也不会得到预期更新。</p><p>对本地时间转成具体时刻的场景，还需要考虑歧义。夏令时变化可能让某个钟表时间不存在，或出现两次。Temporal 允许配置如何处理这些情况，不能把“自动处理时区”理解为所有输入都天然只有一个正确答案。</p><p>因此，迁移不能只把 <code>Date</code> 的方法名逐个替换。团队需要检查输入是否包含时区、数据库保存的是日期还是时刻、接口如何序列化，以及历史数据是否曾经混用这两种含义。对不完整的旧数据，不应靠补一个默认时区悄悄掩盖问题。</p><h2 id="实践启示：从一段明确的日期逻辑开始迁移"><a href="#实践启示：从一段明确的日期逻辑开始迁移" class="headerlink" title="实践启示：从一段明确的日期逻辑开始迁移"></a>实践启示：从一段明确的日期逻辑开始迁移</h2><p>可以先选择一个边界清楚的功能，例如固定时刻的跨时区展示，或只有日期的预约记录。明确其输入、输出和错误策略后，再验证新旧实现的差异，而不是一次替换所有日期依赖。</p><p>测试应覆盖时区转换、夏令时前后、月末和闰日，以及本地时间的缺失或重复情况。若业务允许用户选择时区，还要检查无效标识如何报错。运行这些测试的环境应与目标 Worker 的兼容设置对应，不能仅凭本机 Node.js 的结果判断线上能力。</p><p>原生支持可能减少某些打包依赖，但减少多少体积、是否改善性能，需要在具体项目中测量。日期库可能还承担已有格式协议、解析兼容或其他业务功能；只因运行时新增 Temporal，就直接移除库，容易遗漏这些职责。</p><p>本文没有测量包体或性能，也没有给出统一收益数字。对仍需在多个运行时执行的共享代码，应分别确认支持状态，再决定是否保留兼容实现。</p><h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>Workers 支持 Temporal，最有价值的不只是多了一套日期函数，而是让时间语义可以更明确地进入代码：这是某个时刻，还是一个日期？要到明天同一时间，还是经过 24 小时？</p><p>先回答这些问题，再选择类型、兼容配置和验证环境，才能把新 API 变成更可靠的业务逻辑，而不只是一次方法名替换。</p><h2 id="参考来源"><a href="#参考来源" class="headerlink" title="参考来源"></a>参考来源</h2><ul><li><a href="https://developers.cloudflare.com/changelog/post/2026-12-01-temporal-api/">Cloudflare Changelog：The Temporal API is now available in Workers（2026-12-01）</a></li><li><a href="https://developers.cloudflare.com/workers/configuration/compatibility-flags/#enable-the-temporal-api">Cloudflare Workers：Enable the Temporal API</a>，用于核对默认兼容日期、启用与禁用标志。</li><li><a href="https://developers.cloudflare.com/workers/configuration/compatibility-dates/">Cloudflare Workers：Compatibility dates</a>，用于核对升级兼容日期的影响与验证要求。</li><li><a href="https://tc39.es/proposal-temporal/docs/">TC39 Temporal 文档</a>，用于核对各类时间类型的表达范围。</li><li><a href="https://tc39.es/proposal-temporal/docs/zoneddatetime.html">TC39：Temporal.ZonedDateTime</a>，用于核对日历与时间运算、夏令时和歧义处理。</li><li><a href="https://tc39.es/proposal-temporal/docs/instant.html">TC39：Temporal.Instant</a>，用于核对时刻与带时区时间的转换。</li></ul><p>资料核对日期为 2026 年 12 月 2 日。本文未在 Workers 上执行示例或更改部署配置。</p>]]></content>
+      
+      
+      <categories>
+          
+          <category> 开发工具 </category>
+          
+          <category> 工程实践 </category>
+          
+      </categories>
+      
+      
+        <tags>
+            
+            <tag> JavaScript </tag>
+            
+            <tag> Cloudflare </tag>
+            
+            <tag> Workers </tag>
+            
+            <tag> Temporal </tag>
+            
+            <tag> 时区 </tag>
+            
+        </tags>
+      
+    </entry>
+    
+    
+    
+    <entry>
       <title>npm 支持批量审批暂存包：一次 2FA 不等于全有或全无</title>
       <link href="/2026/12/01/2026-npm%E6%9A%82%E5%AD%98%E5%8C%85%E6%89%B9%E9%87%8F%E5%AE%A1%E6%89%B9%E4%B8%8E%E9%83%A8%E5%88%86%E5%A4%B1%E8%B4%A5%E6%81%A2%E5%A4%8D/"/>
       <url>/2026/12/01/2026-npm%E6%9A%82%E5%AD%98%E5%8C%85%E6%89%B9%E9%87%8F%E5%AE%A1%E6%89%B9%E4%B8%8E%E9%83%A8%E5%88%86%E5%A4%B1%E8%B4%A5%E6%81%A2%E5%A4%8D/</url>
