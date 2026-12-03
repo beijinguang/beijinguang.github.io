@@ -277,6 +277,74 @@
 </nav>
       <div class="body-wrap">
   
+    <article id="post-2026-CloudflareLogpush导出前转换与脱敏边界" class="article article-type-post" itemscope itemprop="blogPost">
+  
+    <div class="article-meta">
+      <a href="/2026/10/13/2026-CloudflareLogpush%E5%AF%BC%E5%87%BA%E5%89%8D%E8%BD%AC%E6%8D%A2%E4%B8%8E%E8%84%B1%E6%95%8F%E8%BE%B9%E7%95%8C/" class="article-date">
+      <time datetime="2026-10-12T23:59:00.000Z" itemprop="datePublished">2026-10-13</time>
+</a>
+
+
+    </div>
+  
+  <div class="article-inner">
+    
+      <input type="hidden" class="isFancy" />
+    
+    
+      <header class="article-header">
+        
+  
+    <h1 itemprop="name">
+      <a class="article-title" href="/2026/10/13/2026-CloudflareLogpush%E5%AF%BC%E5%87%BA%E5%89%8D%E8%BD%AC%E6%8D%A2%E4%B8%8E%E8%84%B1%E6%95%8F%E8%BE%B9%E7%95%8C/">Cloudflare Logpush Transformers：导出前脱敏，失败时为什么不能发送原始日志</a>
+    </h1>
+  
+
+      </header>
+      
+    
+    <div class="article-entry" itemprop="articleBody">
+      
+          
+              Cloudflare 10 月 12 日披露 Logpush Transformers 的实现细节。本文分析导出前 SQL 过滤、DataFusion 进程内执行和 Go/Rust 数据交换，说明 NDJSON 与 filter 迁移限制，以及转换失败不回退原始日志仍可能丢失数据的边界。
+          
+      
+    </div>
+    
+    <div class="article-info article-info-index">
+      
+      
+    <div class="article-category tagcloud">
+    <a class="article-category-link" href="/categories/%E4%BA%91%E8%AE%A1%E7%AE%97/">云计算</a><a class="article-category-link" href="/categories/%E4%BA%91%E8%AE%A1%E7%AE%97/%E5%B7%A5%E7%A8%8B%E5%AE%9E%E8%B7%B5/">工程实践</a>
+    </div>
+
+
+      
+    <div class="article-tag tagcloud">
+        <ul class="article-tag-list" itemprop="keywords"><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Apache-Arrow/" rel="tag">Apache Arrow</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Cloudflare/" rel="tag">Cloudflare</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/DataFusion/" rel="tag">DataFusion</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Logpush/" rel="tag">Logpush</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E6%95%B0%E6%8D%AE%E8%84%B1%E6%95%8F/" rel="tag">数据脱敏</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E6%97%A5%E5%BF%97%E5%A4%84%E7%90%86/" rel="tag">日志处理</a></li></ul>
+    </div>
+
+      
+        <p class="article-more-link">
+          <a href="/2026/10/13/2026-CloudflareLogpush%E5%AF%BC%E5%87%BA%E5%89%8D%E8%BD%AC%E6%8D%A2%E4%B8%8E%E8%84%B1%E6%95%8F%E8%BE%B9%E7%95%8C/#more">阅读全文 >></a>
+        </p>
+      
+      <div class="clearfix"></div>
+    </div>
+    
+  </div>
+  
+</article>
+
+
+
+
+
+
+
+
+
+  
     <article id="post-2026-CopilotJetBrains默认模型与MCP启动控制" class="article article-type-post" itemscope itemprop="blogPost">
   
     <div class="article-meta">
@@ -871,74 +939,6 @@
       
         <p class="article-more-link">
           <a href="/2026/10/04/2026-Cloudflare%E4%B8%B4%E6%97%B6%E9%9A%A7%E9%81%93%E5%8A%A0%E5%85%A5%E9%82%AE%E7%AE%B1%E9%AA%8C%E8%AF%81/#more">阅读全文 >></a>
-        </p>
-      
-      <div class="clearfix"></div>
-    </div>
-    
-  </div>
-  
-</article>
-
-
-
-
-
-
-
-
-
-  
-    <article id="post-2026-ApacheOssie语义模型互换与指标迁移" class="article article-type-post" itemscope itemprop="blogPost">
-  
-    <div class="article-meta">
-      <a href="/2026/10/02/2026-ApacheOssie%E8%AF%AD%E4%B9%89%E6%A8%A1%E5%9E%8B%E4%BA%92%E6%8D%A2%E4%B8%8E%E6%8C%87%E6%A0%87%E8%BF%81%E7%A7%BB/" class="article-date">
-      <time datetime="2026-10-02T00:08:00.000Z" itemprop="datePublished">2026-10-02</time>
-</a>
-
-
-    </div>
-  
-  <div class="article-inner">
-    
-      <input type="hidden" class="isFancy" />
-    
-    
-      <header class="article-header">
-        
-  
-    <h1 itemprop="name">
-      <a class="article-title" href="/2026/10/02/2026-ApacheOssie%E8%AF%AD%E4%B9%89%E6%A8%A1%E5%9E%8B%E4%BA%92%E6%8D%A2%E4%B8%8E%E6%8C%87%E6%A0%87%E8%BF%81%E7%A7%BB/">Apache Ossie：微软与谷歌参与语义互换，指标迁移还要过哪些关</a>
-    </h1>
-  
-
-      </header>
-      
-    
-    <div class="article-entry" itemprop="articleBody">
-      
-          
-              CIO 于 10 月 1 日报道微软支持 Apache Ossie，谷歌也正在办理加入流程。这个仍在 Apache 孵化中的项目，用开放格式交换数据集、关系、指标和 AI 上下文。本文结合官方开发版规范，分析转换器如何减少重复建模，以及表达式、权限和版本兼容为何仍需单独验证。
-          
-      
-    </div>
-    
-    <div class="article-info article-info-index">
-      
-      
-    <div class="article-category tagcloud">
-    <a class="article-category-link" href="/categories/%E6%95%B0%E6%8D%AE%E5%B7%A5%E7%A8%8B/">数据工程</a><a class="article-category-link" href="/categories/%E6%95%B0%E6%8D%AE%E5%B7%A5%E7%A8%8B/%E4%BA%BA%E5%B7%A5%E6%99%BA%E8%83%BD/">人工智能</a><a class="article-category-link" href="/categories/%E6%95%B0%E6%8D%AE%E5%B7%A5%E7%A8%8B/%E4%BA%BA%E5%B7%A5%E6%99%BA%E8%83%BD/%E5%BC%80%E6%BA%90%E6%8A%80%E6%9C%AF/">开源技术</a>
-    </div>
-
-
-      
-    <div class="article-tag tagcloud">
-        <ul class="article-tag-list" itemprop="keywords"><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Apache-Ossie/" rel="tag">Apache Ossie</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/BigQuery/" rel="tag">BigQuery</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Open-Semantic-Interchange/" rel="tag">Open Semantic Interchange</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/Power-BI/" rel="tag">Power BI</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E6%95%B0%E6%8D%AE%E6%B2%BB%E7%90%86/" rel="tag">数据治理</a></li><li class="article-tag-list-item"><a class="article-tag-list-link" href="/tags/%E8%AF%AD%E4%B9%89%E6%A8%A1%E5%9E%8B/" rel="tag">语义模型</a></li></ul>
-    </div>
-
-      
-        <p class="article-more-link">
-          <a href="/2026/10/02/2026-ApacheOssie%E8%AF%AD%E4%B9%89%E6%A8%A1%E5%9E%8B%E4%BA%92%E6%8D%A2%E4%B8%8E%E6%8C%87%E6%A0%87%E8%BF%81%E7%A7%BB/#more">阅读全文 >></a>
         </p>
       
       <div class="clearfix"></div>
