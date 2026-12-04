@@ -12,7 +12,29 @@
   <rights>All rights reserved 2026, markee</rights>
   <subtitle>预测未来最好的方法是在现在创造未来</subtitle>
   <title>码客Mark</title>
-  <updated>2026-12-03T00:03:00.000Z</updated>
+  <updated>2026-12-03T23:59:00.000Z</updated>
+  <entry>
+    <author>
+      <name>markee</name>
+      <email>wangjinguang66@163.com</email>
+    </author>
+    <category term="云原生" scheme="https://code.idea4j.com/categories/%E4%BA%91%E5%8E%9F%E7%94%9F/"/>
+    <category term="工程实践" scheme="https://code.idea4j.com/categories/%E4%BA%91%E5%8E%9F%E7%94%9F/%E5%B7%A5%E7%A8%8B%E5%AE%9E%E8%B7%B5/"/>
+    <category term="分布式系统" scheme="https://code.idea4j.com/tags/%E5%88%86%E5%B8%83%E5%BC%8F%E7%B3%BB%E7%BB%9F/"/>
+    <category term="Cloudflare" scheme="https://code.idea4j.com/tags/Cloudflare/"/>
+    <category term="Durable Objects" scheme="https://code.idea4j.com/tags/Durable-Objects/"/>
+    <category term="workerd" scheme="https://code.idea4j.com/tags/workerd/"/>
+    <category term="对象存储" scheme="https://code.idea4j.com/tags/%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8/"/>
+    <content>
+      <![CDATA[<p>Cloudflare 在 2026 年 12 月 3 日宣布，开源运行时 workerd 支持在自有基础设施上组成多机器集群，运行 Workers 和 Durable Objects。多个实例共享一个支持条件写的对象存储桶，由它保存对象状态并参与协调，不需要另外部署独立的数据库或共识服务。这是实验能力，启动集群必须使用 <code>--experimental</code>。公告只标注日期，本文不推定具体发布时间。</p><p>这项更新补上了过去自托管的一处明显缺口：运行 JavaScript 之外，对象现在可以跨实例路由，并在实例失效后从共享存储恢复。但“恢复已确认的数据”与“客户端始终拿到成功响应”是两件事。理解这一区别，比把启动命令跑通更重要。</p><span id="more"></span><h2 id="背景：从单机状态走向可接管的对象"><a href="#背景：从单机状态走向可接管的对象" class="headerlink" title="背景：从单机状态走向可接管的对象"></a>背景：从单机状态走向可接管的对象</h2><p>博客此前讨论 Deno 与 Cloudflare 的整合计划时，提到 workerd 的 Durable Objects 自托管能力主要局限于单实例。此次公告提供了新的实际交付，不能再把当时的缺口直接当作当前状态，也不能反过来把新实验能力理解为整套托管平台已经搬到了本地。</p><p>Durable Object 可以把一个业务实体的代码与状态放在一起，例如一个协作文档、一个房间或一个有持久记忆的 agent。集群需要解决的核心问题，是让访问同一对象的请求找到同一个活动实例，以及在该实例退出后决定谁来接手。</p><p>workerd 的方案以共享桶为基础。公告列出的后端包括 Cloudflare R2、Amazon S3 和 Google Cloud Storage。任何实例都能接收对象请求，并将请求转发给对象的领导者。增加实例可以提供更多运行容量，但不表示一个热点对象会自动拆到多个实例并行处理。</p><h2 id="条件写如何参与协调"><a href="#条件写如何参与协调" class="headerlink" title="条件写如何参与协调"></a>条件写如何参与协调</h2><p>对象存储在这里不只是备份位置。官方保证文档要求它同时具备条件创建、条件覆盖、写后读一致性和写后列举一致性。换句话说，仅仅兼容一部分 S3 API，不足以证明某个存储产品能够承担这个角色。</p><p>每个实例在桶中维持租约；每个对象另有领导者记录，记录负责它的实例和 fencing epoch，可以将后者理解为隔离旧领导者的代次。对象首次被认领时使用条件创建；在旧领导者释放对象或租约到期后，接管者通过比较并交换更新记录。两个实例同时竞争时，底层存储必须保证只有符合条件的写入成功。</p><p>对象的提交日志和快照还按 epoch 分开保存。旧领导者即使在网络分区后继续写，也只能写入旧代次的路径；新代次打开后，恢复过程不会把这些迟到的旧写入当作当前状态。这解释了为什么实现不能只靠“过一会儿再重试”：它还要明确隔离已经失去所有权的写入者。</p><p>官方文档称，每个实例启动时会执行存储条件写测试。对 Google Cloud Storage 应使用 <code>gs://</code>，让实现采用它的 generation preconditions，不能简单把它当成同一种 S3 条件请求处理。本文没有连接任何存储桶验证这些行为。</p><h2 id="已确认写入为什么可以恢复，又付出什么成本"><a href="#已确认写入为什么可以恢复，又付出什么成本" class="headerlink" title="已确认写入为什么可以恢复，又付出什么成本"></a>已确认写入为什么可以恢复，又付出什么成本</h2><p>workerd 的确认规则比“先写本地 SQLite，随后异步备份”更严格。根据官方说明，对外输出在对应写入取得持久化证明前会被阻挡。提交上传到当前 epoch 的桶路径后，实例还要读取领导者记录，确认它仍是该代次的领导者，才允许确认。</p><p>这不只涉及写请求的 HTTP 响应。只读响应、错误信息、流式响应块和对外副作用，都可能暴露尚未持久化的状态，因此也在该规则的考虑范围内。新实例接管时从桶恢复，承诺保留已确认的写入；这项承诺以存储的条件写和一致性正确、实例由 supervisor 持续管理等前提为基础。</p><p>代价同样直接：每次写入至少要等待一次向桶上传，写延迟受桶延迟约束。实例之间并不是通过互相复制写入来消除这段等待。对低延迟计数、频繁状态更新或高密度交互，不应只测试本地单实例的速度，再据此推断集群表现。</p><p>这项设计把一部分协调工作交给对象存储，而没有让协调成本消失。存储延迟、请求开销和不可用时的行为，都应进入容量与可靠性评估。本文没有性能测试结果，也不据此宣称它一定比传统数据库方案便宜或更快。</p><h2 id="故障接管不等于请求透明重放"><a href="#故障接管不等于请求透明重放" class="headerlink" title="故障接管不等于请求透明重放"></a>故障接管不等于请求透明重放</h2><p>正常退出和崩溃走的是不同路径。集群指南要求通过 <code>SIGTERM</code> 做有序停止，实例先退出就绪状态，处理交接并释放对象；<code>SIGINT</code> 和 <code>SIGKILL</code> 则像崩溃一样立即停止。把本地 Ctrl-C 测试等同于有序滚动发布，会误判停机过程。</p><table><thead><tr><th>情形</th><th>官方文档描述的行为</th><th>应用需要考虑的事</th></tr></thead><tbody><tr><td>有序停止</td><td>实例交接对象，后续请求可在其他实例认领对象</td><td>负载均衡摘流与进程宽限期要匹配</td></tr><tr><td>实例崩溃</td><td>等旧租约到期，约 20 秒，再由后续请求触发接管</td><td>期间对象不可用，请求可能等候后断开连接</td></tr><tr><td>对象转移</td><td>数据从桶恢复，WebSocket 连接会关闭</td><td>客户端需要重连并恢复业务状态</td></tr><tr><td>调用失败、结果不明</td><td>转发实例不会在领导者失败后盲目重发</td><td>重试应使用稳定操作 ID，并实现业务去重</td></tr></tbody></table><p>“已确认写入不丢失”不能推出“所有失败请求都没有提交”。保证文档明确提到，转发实例不在领导者失败后直接重发，因为领导者可能已经提交写入。此时客户端看到的可能只是连接失败，业务执行结果却不能靠这个表象判断。</p><p>因此，如果应用重试的是扣减额度、创建任务或递增计数，应把稳定操作 ID 与去重结果放进业务设计。重试时重新生成一个 ID，无法识别前一次尝试。存储持久性保证本身也不是业务操作恰好执行一次的证明。</p><h2 id="自托管要接过哪些平台责任"><a href="#自托管要接过哪些平台责任" class="headerlink" title="自托管要接过哪些平台责任"></a>自托管要接过哪些平台责任</h2><p>当前集群按一个应用、一个信任域设计。安全文档直言 workerd 不是经过充分加固的沙箱，不应把互不信任租户的代码放进同一集群。运行不可信代码需要额外的安全隔离，托管 Workers 的多层防护不能从开源运行时的存在直接推导出来。</p><p>集群通信不加密，集群端口应只让集群实例访问，不能暴露到公网。共享 cluster key 用于认证连接，不代表链路内容已经加密。桶凭据同样是关键边界，因为桶中不只有对象数据，还包含租约、领导者记录以及可能发布给实例运行的 Worker。</p><p>运维上还需要 supervisor、时钟同步、入口 TLS 和负载均衡。默认 HTTP 监听器与集群监听器用途不同，<code>/ready</code> 就绪检查位于集群端口。实例还不会主动搬迁对象来平衡负载；给集群增加机器，不能直接解决所有已经集中在单实例上的热点。</p><p>这些限制并不否定自托管的价值，但会改变“迁移”的工作量。把部署位置放进自己的 VPC 或机房之后，入口、安全、停机编排与存储监控也由团队负责，不能只把它计作省下托管费。</p><h2 id="配置兼容仍在变化，先做小范围验收"><a href="#配置兼容仍在变化，先做小范围验收" class="headerlink" title="配置兼容仍在变化，先做小范围验收"></a>配置兼容仍在变化，先做小范围验收</h2><p>workerd 现在能直接读取 <code>wrangler.json</code> 和 <code>wrangler.jsonc</code>，但兼容指南明确说不读取 <code>wrangler.toml</code>。不支持的顶层字段可能阻止启动，包括某些只用于部署到 Cloudflare 的配置。官方 Docker 镜像还不含 esbuild，需要预先完成打包，并设置 <code>no_bundle: true</code>，不能假定复制源码就能完成构建。</p><p>服务支持也要按具体版本判断。12 月 3 日公告的表格称 KV、Queues 可以通过 <code>config.capnp</code> 参与集群，但本次读取的详细集群指南与限制页写着它们尚不支持集群，并明确指出：带 <code>kv_namespaces</code> 或 <code>queues</code> 的配置不能与 <code>--cluster-addr</code> 一起启动。两处表述存在差异，本文不把公告表格当作可用性验证；依赖这些绑定的项目应先核对所用版本并做验证。</p><p>更合适的第一步，是选一个只依赖 Workers 和 SQLite Durable Objects 的小应用，固定运行时版本、配置与桶前缀。先验证对象路由和已确认写入恢复，再测试有序停机、崩溃、连接中断后的幂等重试，以及新旧代码交错期间的 RPC 兼容性。集群指南要求滚动发布的两个版本能接受彼此调用，这也是验收的一部分。</p><p>这些是根据官方机制整理的试验建议。本文未安装新运行时、启动集群、注入故障或执行迁移，也没有把当前实验版推荐为无需评估的生产替代方案。</p><h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>workerd 这次交付的关键进展，是让自托管 Durable Objects 能够跨机器找到领导者、持久化状态并完成接管。判断它是否适合项目，应同时看保证和代价：桶提供什么一致性，写入何时被确认，故障时客户端会看到什么，以及团队愿意接过哪些运维责任。把这些问题验证清楚，才有依据讨论下一步迁移。</p><h2 id="参考来源"><a href="#参考来源" class="headerlink" title="参考来源"></a>参考来源</h2><ul><li><a href="https://developers.cloudflare.com/changelog/post/2026-12-03-workerd-self-hosted-durable-objects/">Cloudflare：2026 年 12 月 3 日 workerd 自托管集群实验版公告</a></li><li><a href="https://workerd.dev/docs/cluster/">workerd：集群配置、停机、故障接管与滚动发布</a></li><li><a href="https://workerd.dev/docs/guarantees/">workerd：存储条件、领导者隔离与写入确认保证</a></li><li><a href="https://workerd.dev/docs/limitations/">workerd：当前限制及计划中的变化</a></li><li><a href="https://workerd.dev/docs/security/">workerd：信任域、网络和凭据安全边界</a></li><li><a href="https://workerd.dev/docs/cloudflare-compat/">workerd：Cloudflare API 与 Wrangler 配置兼容性</a></li></ul>]]>
+    </content>
+    <id>https://code.idea4j.com/2026/12/04/2026-workerd%E5%AE%9E%E9%AA%8C%E9%9B%86%E7%BE%A4%E4%B8%8E%E5%AF%B9%E8%B1%A1%E6%95%85%E9%9A%9C%E6%8E%A5%E7%AE%A1/</id>
+    <link href="https://code.idea4j.com/2026/12/04/2026-workerd%E5%AE%9E%E9%AA%8C%E9%9B%86%E7%BE%A4%E4%B8%8E%E5%AF%B9%E8%B1%A1%E6%95%85%E9%9A%9C%E6%8E%A5%E7%AE%A1/"/>
+    <published>2026-12-03T23:59:00.000Z</published>
+    <summary>Cloudflare 于 12 月 3 日发布 workerd 自托管集群实验能力，利用对象存储的条件写协调 Durable Objects。本文分析单对象领导者、持久化确认、故障接管与重试边界，并梳理安全隔离和配置兼容限制。</summary>
+    <title>workerd 开放实验集群：对象可以接管，请求仍可能中断</title>
+    <updated>2026-12-03T23:59:00.000Z</updated>
+  </entry>
   <entry>
     <author>
       <name>markee</name>
@@ -428,26 +450,5 @@
     <summary>Browser Run 的 quickAction 现可在 wrangler dev 下使用本机 Chrome。本文解释本地 JSON 占位数据、远端验证和兼容日期要求，说明结构测试为何不能替代抽取准确性验收。</summary>
     <title>Browser Run 支持本地 Quick Actions：JSON 占位数据不能当抽取结果</title>
     <updated>2026-11-15T02:13:00.000Z</updated>
-  </entry>
-  <entry>
-    <author>
-      <name>markee</name>
-      <email>wangjinguang66@163.com</email>
-    </author>
-    <category term="AI" scheme="https://code.idea4j.com/categories/AI/"/>
-    <category term="工程实践" scheme="https://code.idea4j.com/categories/AI/%E5%B7%A5%E7%A8%8B%E5%AE%9E%E8%B7%B5/"/>
-    <category term="AI 网关" scheme="https://code.idea4j.com/tags/AI-%E7%BD%91%E5%85%B3/"/>
-    <category term="大模型" scheme="https://code.idea4j.com/tags/%E5%A4%A7%E6%A8%A1%E5%9E%8B/"/>
-    <category term="Cloudflare" scheme="https://code.idea4j.com/tags/Cloudflare/"/>
-    <category term="模型路由" scheme="https://code.idea4j.com/tags/%E6%A8%A1%E5%9E%8B%E8%B7%AF%E7%94%B1/"/>
-    <content>
-      <![CDATA[<p>2026 年 11 月 4 日，Cloudflare 宣布 AI Gateway 支持模型别名。应用可以用 <code>custom/ticket-classifier</code> 这样的名称调用一组候选模型。只要调用名和网关不变，团队就可以在网关侧调整模型或路由策略，不必为每次换模重新发布应用。</p><p>这省下了一次应用部署，但也把影响业务结果的变更移到了网关。一个工单分类接口仍然返回 HTTP 200，前端也没有任何代码变动，分类标签却可能已经变了。准备上线模型别名时，应该从这里设计验收。</p><span id="more"></span><h2 id="把业务用途和模型版本分开"><a href="#把业务用途和模型版本分开" class="headerlink" title="把业务用途和模型版本分开"></a>把业务用途和模型版本分开</h2><p>假设客服系统把分类请求直接发给某个厂商的模型 ID。要换供应商，调用方就得改配置；如果网页端、批处理和后台服务各有一份配置，还要确认它们是否同时切换。模型别名提供了一个共同入口：调用方声明自己需要工单分类，网关决定这次由哪个合格的模型处理。</p><p>Cloudflare 的别名作用域是单个网关。测试网关和生产网关即使都有 <code>custom/ticket-classifier</code>，也可以指向不同候选池。通过官方 REST API 调用时，别名填在请求体的 <code>model</code> 字段，<code>cf-aig-gateway-id</code> 请求头选择创建该别名的网关。排查找不到模型的问题时，应同时检查这两处。</p><h2 id="候选模型怎么选"><a href="#候选模型怎么选" class="headerlink" title="候选模型怎么选"></a>候选模型怎么选</h2><p>别名支持两种路由方式。按默认顺序（<code>preferred</code>）时，网关依次尝试符合条件的候选，失败时可以转向下一项。智能路由（<code>smart</code>）则按请求选择；无法对候选排序时，仍使用配置顺序。请求中传入的路由选项可覆盖别名保存的算法。因此，看到控制台设了某种策略，还要核对调用方有没有传入覆盖参数。</p><p>进入候选池也不意味着能处理所有请求。模型和供应商仍须支持当前请求格式，并满足网关检查；认证、计费和网关策略不会因使用别名而跳过。如果业务需要按条件分支、按比例分流或在路由流程中设置限额，官方文档指向动态路由。这与给一组模型起一个稳定的调用名是不同需求。</p><p>特别容易误会的是回退的成功标准。网关能处理一次调用失败，但一个技术上成功的响应也可能对业务没用。比如模型输出“订单咨询”，而下游只接受枚举值 <code>order_question</code>；如果应用没有校验，问题可能直到工单分派才暴露。不要把业务格式不合规视为网关一定会自动换模型的条件。</p><h2 id="换模时，验证同一批请求的结果"><a href="#换模时，验证同一批请求的结果" class="headerlink" title="换模时，验证同一批请求的结果"></a>换模时，验证同一批请求的结果</h2><p>先选一条可复核的业务路径。以工单分类为例，可以准备一小批脱敏样本，其中有普通问题，也有信息缺失、多个意图和容易混淆的类别。用同一批输入分别测试主模型与备用模型，检查标签枚举、解析失败率和误分情况。需要工具调用的接口，还应核对工具参数和允许的操作。测试环境的响应格式应尽量贴近生产，否则通过的可能只是另一套接口。</p><p>然后单独验收失败路径。在受控环境中观察首选不可用时能否落到备用、没有合格候选时客户端如何报错、总延迟是否超过调用方预算。若应用本身也会重试，应把网关尝试和应用重试放在一起看，避免两层分别放大请求。具有写入副作用的业务操作，还要用自身的幂等或状态查询机制防止重复执行，不能由模型路由配置代替。</p><p>把别名当作生产配置来发布。变更前保存候选列表、顺序及路由设置，必要时也记录供应商限制；变更后用少量请求验证实际生效的配置，再逐步扩大使用范围。官方文档提示，配置传播需要时间，部分请求可能短暂使用缓存配置。回退到旧候选时，同样需要观察结果，而不能把控制台保存成功当成所有请求已恢复。</p><p>以上是工程验收建议，不是对某个模型的实测排名，也不承诺使用别名就能降低费用或提高响应质量。</p><h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>模型别名让应用不必跟着每一次供应商或模型版本调整而发布。对团队来说，更有价值的是把换模变成一项可比较、可复核、可回滚的配置变更。验收时检查两件事就能抓住重点：失败时请求实际去了哪里，成功时返回的结果还能不能被业务正确消费。</p><h2 id="参考来源"><a href="#参考来源" class="headerlink" title="参考来源"></a>参考来源</h2><ul><li><a href="https://developers.cloudflare.com/changelog/post/2026-11-04-model-aliases/">Cloudflare 2026 年 11 月 4 日更新公告：模型别名</a></li><li><a href="https://developers.cloudflare.com/ai-gateway/features/routing/model-aliases/">Cloudflare AI Gateway：模型别名配置与限制</a></li><li><a href="https://developers.cloudflare.com/ai-gateway/features/routing/">Cloudflare AI Gateway：路由能力对比</a></li><li><a href="https://developers.cloudflare.com/ai-gateway/usage/rest-api/">Cloudflare AI Gateway：REST API</a></li></ul>]]>
-    </content>
-    <id>https://code.idea4j.com/2026/11/05/2026-Cloudflare%E6%A8%A1%E5%9E%8B%E5%88%AB%E5%90%8D%E4%B8%8E%E5%88%87%E6%8D%A2%E9%AA%8C%E6%94%B6/</id>
-    <link href="https://code.idea4j.com/2026/11/05/2026-Cloudflare%E6%A8%A1%E5%9E%8B%E5%88%AB%E5%90%8D%E4%B8%8E%E5%88%87%E6%8D%A2%E9%AA%8C%E6%94%B6/"/>
-    <published>2026-11-05T00:02:00.000Z</published>
-    <summary>Cloudflare AI Gateway 新增模型别名，应用可以用固定名称访问候选模型池。本文分析顺序回退、智能路由与协议约束，并给出换模验收和回滚建议。</summary>
-    <title>Cloudflare AI Gateway 新增模型别名：调用名不变，换模怎么验收</title>
-    <updated>2026-11-05T00:02:00.000Z</updated>
   </entry>
 </feed>
