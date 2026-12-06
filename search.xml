@@ -4,6 +4,41 @@
   
     
     <entry>
+      <title>GitHub 新应用将强制 token 过期：刷新成功后，旧凭据也会失效</title>
+      <link href="/2026/12/06/2026-GitHub%E6%96%B0%E5%BA%94%E7%94%A8%E5%BC%BA%E5%88%B6%E8%BF%87%E6%9C%9Ftoken%E4%B8%8E%E5%88%B7%E6%96%B0%E8%BD%AE%E6%8D%A2/"/>
+      <url>/2026/12/06/2026-GitHub%E6%96%B0%E5%BA%94%E7%94%A8%E5%BC%BA%E5%88%B6%E8%BF%87%E6%9C%9Ftoken%E4%B8%8E%E5%88%B7%E6%96%B0%E8%BD%AE%E6%8D%A2/</url>
+      
+        <content type="html"><![CDATA[<p>GitHub 在 2026 年 12 月 4 日宣布，从 2027 年 1 月 5 日起，新注册的 GitHub Apps 和 OAuth apps 只能使用会过期的用户访问 token，注册时将不能再选择关闭用户 token 过期。公告发布于 UTC 22:59，对应北京时间 12 月 5 日 06:59，处于本文写作时向前 48 小时的窗口内。</p><p>新应用的用户 access token 八小时后过期，应用可使用 refresh token 换取新凭据，不必每八小时都要求用户登录。但“支持刷新”不能只理解为多调用一次接口：GitHub 文档明确指出，一次 refresh token 使用后，它和旧 access token 都不再有效。对多实例后端来说，真正需要重新检查的是凭据轮换和保存流程。</p><span id="more"></span><h2 id="背景：从默认过期，走向新注册应用不能退出"><a href="#背景：从默认过期，走向新注册应用不能退出" class="headerlink" title="背景：从默认过期，走向新注册应用不能退出"></a>背景：从默认过期，走向新注册应用不能退出</h2><p>此前，新应用已经默认启用用户 token 过期，但注册时仍可以选择签发不过期的用户 token。本次变化取消的是新注册应用的这一选择，公告列出的适用范围为 GitHub.com 和 GHE.com，生效日是 2027 年 1 月 5 日。</p><p>本文写作日为 12 月 6 日，不能把未来规则写成今天所有应用都已切换。公告还明确，已经签发的 token 不受本次变化影响。团队应分别记录应用注册时间、应用自身的过期设置和每次授权返回的凭据信息，不要把它理解为存量凭据会在某一天统一失效。</p><p>这也不同于博客此前介绍的 GitHub CLI 自动刷新功能。那篇文章关注命令行工具如何保存凭据、脚本为何不能长期缓存一串 token；本次要处理的是应用开发者自己的授权回调、服务端存储、多实例调用与刷新错误恢复。</p><h2 id="先确认自己使用的是哪一种-token"><a href="#先确认自己使用的是哪一种-token" class="headerlink" title="先确认自己使用的是哪一种 token"></a>先确认自己使用的是哪一种 token</h2><p>用户访问 token 与应用安装 token 面向不同的身份，不能共用一套生命周期假设。</p><table><thead><tr><th>凭据</th><th>用途与生命周期</th><th>与本次公告的关系</th></tr></thead><tbody><tr><td>GitHub App 用户 access token</td><td>代表用户访问，过期版本的有效期为八小时</td><td>属于新注册应用强制过期的范围</td></tr><tr><td>OAuth app 用户 access token</td><td>代表用户按授权 scopes 访问，过期版本的有效期为八小时</td><td>同样在新注册应用规则范围内</td></tr><tr><td>refresh token</td><td>用于换取下一组用户凭据，本身也会过期</td><td>不是替代 access token 调用普通 API 的长期通行证</td></tr><tr><td>GitHub App 安装 access token</td><td>以应用安装身份访问，官方文档说明一小时后过期</td><td>不应套用用户 token 的八小时刷新流程</td></tr></tbody></table><p>GitHub App 文档将 refresh token 的有效期描述为六个月，OAuth app 文档进一步表述为六个月未使用后过期。刷新会返回新的 refresh token。实现时应保存响应中的 <code>expires_in</code> 和 <code>refresh_token_expires_in</code>，按当前这组凭据计算到期时间，而不是给用户账号写死一个永久可刷新的标记。</p><p>用户 access token 过期不等于用户授权必然已撤销；refresh token 失效也不能靠延长本地会话时间解决。应用登录会话、GitHub 授权和一串访问凭据是不同状态，需要分别处理。</p><h2 id="刷新接口返回的是新凭据组"><a href="#刷新接口返回的是新凭据组" class="headerlink" title="刷新接口返回的是新凭据组"></a>刷新接口返回的是新凭据组</h2><p>GitHub App 和 OAuth app 的刷新文档都指向以下端点：</p><figure class="highlight http"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">POST https://github.com/login/oauth/access_token</span><br></pre></td></tr></table></figure><p>刷新时使用 <code>grant_type=refresh_token</code>，并提交对应的 <code>client_id</code> 和当前 refresh token。文档规定，除通过 device flow 生成的用户 token 外，还需要 <code>client_secret</code>。这里描述的是字段语义，不是可直接执行的完整请求；本文没有提交任何应用秘密或真实 token。</p><p>响应包含新的 <code>access_token</code>、<code>refresh_token</code> 及各自的剩余有效时间。旧 refresh token 使用后不能继续使用，旧 access token 也会失效。因此，只更新数据库里的 access token，却把 refresh token 留在原值，会让下一次刷新失去可用凭据。</p><p>保存时应把这一组值作为同一版本处理，包括 access token、refresh token、到期信息和本地版本标识。这是根据轮换语义提出的实现建议，不是说 GitHub 替应用提供了跨系统事务。</p><p>还有一个权限边界。OAuth app 的刷新文档说明，新 access token 的 scopes 与旧 token 相同，不能通过刷新请求中的 <code>scope</code> 参数扩权。GitHub App 用户 token 则受应用与用户共同拥有的权限限制，<code>offline_access</code> 用于选择过期与刷新行为，不是额外的仓库访问权限。</p><h2 id="多实例刷新，最容易出现“成功后又写回旧值”"><a href="#多实例刷新，最容易出现“成功后又写回旧值”" class="headerlink" title="多实例刷新，最容易出现“成功后又写回旧值”"></a>多实例刷新，最容易出现“成功后又写回旧值”</h2><p>假设两个后台实例同时发现同一组用户凭据临近到期。实例 A 先使用 refresh token 完成轮换；实例 B 仍持有旧值，它的刷新请求或后续 API 调用就可能失败。如果 B 又把内存中的旧凭据覆盖回存储，A 的成功结果也会被应用自己的写入破坏。</p><p>一种可考虑的设计，是按具体授权凭据组协调刷新，让同一组凭据同一时间只有一个刷新者。其他调用方等待或重新读取持久化后的新版本。保存时再用版本检查，拒绝过时实例覆盖较新的凭据组。若同一用户存在多组授权，不要只凭用户 ID 把它们混为一份。</p><p>这类协调可以减少竞争，但不能消除所有故障。GitHub 已经完成轮换，而应用在保存新凭据前崩溃，或刷新响应在网络中丢失，都可能让应用只剩已经失效的旧值。数据库事务只能保证本地记录一起提交，不能把远端刷新和本地保存变成一个原子操作。</p><p>因此，不宜对所有刷新错误都无限重试旧 refresh token。遇到结果不明的超时，应先检查是否已有其他刷新者保存了新版本；无法取得有效凭据时，需要让授权状态进入明确的恢复流程。不能把“再次尝试一定成功”当作协议保证。</p><p>提前刷新可以给网络失败留出处理时间，但也会提前使旧 access token 失效。长期缓存 token 的后台任务、多个工作进程和正在发送的请求，都应纳入验收，而不只是检查刷新函数有没有返回 HTTP 200。</p><h2 id="无法刷新时，要有重新授权的出口"><a href="#无法刷新时，要有重新授权的出口" class="headerlink" title="无法刷新时，要有重新授权的出口"></a>无法刷新时，要有重新授权的出口</h2><p>OAuth app 文档定义，refresh token 无效或过期时会返回 <code>bad_refresh_token</code>，需要让用户重新经过 web application flow 或 device flow 取得新的一组凭据。GitHub App 文档同样要求在 refresh token 到期后重新走用户授权流程。</p><p>应用可以把临时网络错误、可重新读取凭据解决的并发冲突，以及需要用户重新授权的状态区分开。给用户的提示也应说明哪条连接需要重新授权，而不是一律报“密码错误”。授权失效时，继续重复调用写接口既不能修复凭据，也可能让队列和告警堆积。</p><p>刷新凭据还需要与业务重试分离。某次 API 调用响应丢失，不能仅因换到了新 access token 就认定原业务未执行。涉及创建资源或更新状态时，仍应根据具体接口设计查询确认、去重或补偿策略；凭据轮换本身不提供业务恰好执行一次的保证。</p><p>安全上，应把 refresh token 当作高价值秘密保护。诊断日志可以保留刷新耗时、错误类别、授权记录标识和凭据版本，但不应输出完整 token、客户端秘密或完整授权响应。短期 access token 降低了单串访问凭据的暴露窗口，不代表泄露 refresh token 后就没有风险。</p><h2 id="实践：验收不能止于首次登录"><a href="#实践：验收不能止于首次登录" class="headerlink" title="实践：验收不能止于首次登录"></a>实践：验收不能止于首次登录</h2><p>准备新应用或升级认证 SDK 时，建议用独立测试应用检查完整周期：首次授权是否得到预期字段，刷新后是否同时保存新凭据，下一次刷新能否继续，多个实例是否会互相覆盖，以及刷新失败后用户能否重新连接。测试还应覆盖凭据保存失败和刷新响应丢失，而不只是假设所有请求顺利返回。</p><p>如果产品同时支持 GitHub.com 与 GitHub Enterprise Server，不能把新注册应用的云端政策直接套用到所有服务器版本。官方文档提醒，某些 GHES 实例可能不支持 <code>offline_access</code> 对应的过期凭据，应用不能无条件假设每次授权都返回 refresh token。</p><p>这些是根据官方协议整理的实现与验收建议。本次没有注册应用、重新登录账号、刷新实际凭据或修改现有 Git&#x2F;SSH 配置，也没有声称某个 SDK 已通过上述故障测试。</p><h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>新注册应用强制 token 过期，把刷新流程从可选优化变成了接入准备的一部分。开发者需要关心的不只是八小时何时到期，更是一次轮换之后，所有调用方能否读到同一组新凭据，以及失败时能否安全地恢复授权。把这两件事处理清楚，用户才不必替后台的凭据竞争反复登录。</p><h2 id="参考来源"><a href="#参考来源" class="headerlink" title="参考来源"></a>参考来源</h2><ul><li><a href="https://github.blog/changelog/2026-12-04-require-expiring-user-tokens-for-new-github-apps-and-oauth-apps-ga-ga/">GitHub：2026 年 12 月 4 日新应用强制过期用户 token 公告</a></li><li><a href="https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens">GitHub Docs：刷新 GitHub App 用户 access token</a></li><li><a href="https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#expiring-access-tokens">GitHub Docs：OAuth app 过期 token 与刷新流程</a></li><li><a href="https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#refreshing-an-access-token-with-a-refresh-token">GitHub Docs：OAuth refresh token 错误与重新授权</a></li><li><a href="https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app">GitHub Docs：GitHub App 安装 access token 的生成与有效期</a></li></ul>]]></content>
+      
+      
+      <categories>
+          
+          <category> 开发工具 </category>
+          
+          <category> 工程实践 </category>
+          
+      </categories>
+      
+      
+        <tags>
+            
+            <tag> 身份认证 </tag>
+            
+            <tag> GitHub </tag>
+            
+            <tag> 凭据管理 </tag>
+            
+            <tag> OAuth </tag>
+            
+            <tag> GitHub Apps </tag>
+            
+        </tags>
+      
+    </entry>
+    
+    
+    
+    <entry>
       <title>GitHub 预览 SHA-256 仓库：先找出工具链里的 40 字符假设</title>
       <link href="/2026/12/05/2026-GitHub%E9%A2%84%E8%A7%88SHA256%E4%BB%93%E5%BA%93%E4%B8%8E%E5%AF%B9%E8%B1%A1ID%E5%85%BC%E5%AE%B9/"/>
       <url>/2026/12/05/2026-GitHub%E9%A2%84%E8%A7%88SHA256%E4%BB%93%E5%BA%93%E4%B8%8E%E5%AF%B9%E8%B1%A1ID%E5%85%BC%E5%AE%B9/</url>
