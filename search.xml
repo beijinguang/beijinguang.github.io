@@ -4,6 +4,41 @@
   
     
     <entry>
+      <title>Agents SDK 0.35.1 升级：别把代码回滚当成数据回滚</title>
+      <link href="/2026/12/09/2026-AgentsSDK%E5%8D%87%E7%BA%A7%E4%B8%8EPi%E5%AD%98%E5%82%A8%E8%BF%81%E7%A7%BB%E5%9B%9E%E6%BB%9A%E8%BE%B9%E7%95%8C/"/>
+      <url>/2026/12/09/2026-AgentsSDK%E5%8D%87%E7%BA%A7%E4%B8%8EPi%E5%AD%98%E5%82%A8%E8%BF%81%E7%A7%BB%E5%9B%9E%E6%BB%9A%E8%BE%B9%E7%95%8C/</url>
+      
+        <content type="html"><![CDATA[<p>部署失败时退回上一版代码，是常见的恢复手段。但如果新代码已经改写了持久化格式，旧代码也可能无法启动。Cloudflare 在 2026 年 12 月 8 日的 Agents SDK 更新中明确提醒：采用 Pi 1.8 的 Durable Object 首次启动后，会迁移会话存储格式；依赖 Pi 1.6 的 Agents SDK 0.34 无法读取新格式，不能靠回滚到旧版本恢复。</p><p>本次关注的是 Agents SDK 0.35.1 的集成更新。其 GitHub 发布记录时间为 UTC 12 月 8 日 15:23，对应北京时间当日 23:23，处于本文写作时向前 48 小时的窗口内。对已有会话的 agent，升级前最重要的准备是验证旧状态如何被新版本打开，并事先确定向前修复路径，而不只是确认依赖安装成功。</p><span id="more"></span><h2 id="背景：harness-保存的不只是聊天界面"><a href="#背景：harness-保存的不只是聊天界面" class="headerlink" title="背景：harness 保存的不只是聊天界面"></a>背景：harness 保存的不只是聊天界面</h2><p>Pi 是 agent harness，负责会话记录、后续输入、模型调用、工具运行、重试和中断恢复。Cloudflare 的 <code>PiHarness</code> 将这些持久状态放进 Durable Object 的 SQLite 数据库，并通过 Lifecycle 的任务与唤醒机制，让对象中断后能够继续工作。</p><p>因此，一个 agent 不是一份可替换的 Worker 脚本。它还包括当前版本能够解释的会话、任务和存储记录。保存的数据能跨对象休眠和重新唤醒延续，也意味着格式变化会跨代码部署继续存在。</p><p>Pi 自身的 1.8.0 变更记录日期为 12 月 3 日，不能把它说成 12 月 8 日才发布。本次新闻是 Agents SDK 对新版本的集成，以及 Cloudflare 随之明确的升级要求。</p><h2 id="升级边界在对象打开存储时"><a href="#升级边界在对象打开存储时" class="headerlink" title="升级边界在对象打开存储时"></a>升级边界在对象打开存储时</h2><p>官方说明，Durable Object 第一次在 Pi 1.8 上启动时，Pi 会转换对象中的会话数据格式。Pi 文档还指出，Pi 1.6 和 1.7 都不能打开新格式。已经转换的对象如果再由旧版实现访问，就可能启动失败。</p><p>Pi Durable 的固定版本变更记录解释了部分底层变化：一些用于索引的字符串由 JSON 字符串字面量改成普通文本，相关存储实现会升级 schema 或改写文档地址。这是持久化表示的变化，不是一次仅影响编译结果的 API 调整。</p><p>由此应区分三个时刻：更新依赖、部署新代码，以及某个对象实际启动并打开新存储。真正需要关注的是最后一步。不能因为只部署了很短时间，或者某个页面还能返回 HTTP 200，就假设所有对象仍保持旧格式。</p><p>同样，恢复旧 Worker 版本只改变接下来运行的代码，并不会自动把已经迁移的数据库转换回去。公告建议，出现错误部署时在 Agents SDK 0.35.1 上发布修复，而不是退回 0.34。它没有提供一条受支持的降级迁移流程，不能自行补出“改回包版本就能恢复”的结论。</p><p>这不意味着升级必然丢失数据。这里的风险是新旧实现的读取兼容性，以及迁移失败后的恢复方式。把两者说成“必然丢数据”，同样会夸大公告。</p><h2 id="依赖要配套，不能只修改-agents-的版本"><a href="#依赖要配套，不能只修改-agents-的版本" class="headerlink" title="依赖要配套，不能只修改 agents 的版本"></a>依赖要配套，不能只修改 agents 的版本</h2><p>对使用 <code>PiHarness</code> 的项目，Pi 包是 <code>agents</code> 的可选 peer dependencies，但采用这条 harness 路径时，仍需要安装相互兼容的版本。12 月 8 日公告给出的配套关系包括：</p><table><thead><tr><th>使用场景</th><th>本次公告中的版本要求</th></tr></thead><tbody><tr><td>Agents SDK</td><td><code>agents</code> 0.35.1</td></tr><tr><td>PiHarness 的 Pi 依赖</td><td><code>@earendil-works/pi-durable</code>、<code>pi-ai</code>、<code>pi-schema</code> 和 <code>chord</code> 均为 <code>~1.8.0</code></td></tr><tr><td>同时使用 AI Chat</td><td><code>@cloudflare/ai-chat</code> 0.12.5，与 <code>agents</code> 一起升级</td></tr><tr><td>同时使用 Think</td><td><code>@cloudflare/think</code> 0.25.1，与 <code>agents</code> 一起升级</td></tr></tbody></table><p>这里的 Pi 包均属于 <code>@earendil-works</code> 作用域。AI Chat 和 Think 的要求只针对使用了它们的项目，不代表每个 PiHarness 应用都必须引入这两个包。</p><p>Pi Durable 当前仍是实验性能力，官方文档说明其 API 可以在次版本中变化，每个 <code>agents</code> 版本只支持一个 Pi 次版本。团队应检查实际解析的依赖和锁文件，而不是根据主版本号相同就推断任意组合都受支持。</p><p>公告也提醒 AI Chat、Think 的 agent 状态会在新版本首次启动时更新，之后不支持回滚。OpenCode harness 另有首次启动时的表迁移和配置要求。使用多个 harness 的项目，需要分别检查，不能拿 Pi 的一次验证代表所有存储路径。</p><h2 id="operationId-的新校验，也可能碰到历史数据"><a href="#operationId-的新校验，也可能碰到历史数据" class="headerlink" title="operationId 的新校验，也可能碰到历史数据"></a>operationId 的新校验，也可能碰到历史数据</h2><p>PiHarness 用 <code>operationId</code> 表达提交的幂等身份。官方文档说明，同一个 ID 再次提交时会返回同一操作，并标识没有再次接受。因此，它应在调用方自己的重试之间保持稳定。</p><p>Pi 1.8 会拒绝空 <code>operationId</code>，以及包含孤立代理项或 NUL 字符的值，错误类型为 <code>StorageRequestError</code>；旧版 Pi 1.6 曾接受这些输入。更重要的是，如果对象已经保存了包含孤立代理项或 NUL 的 <code>operationId</code>，Pi 1.8 不能把它转换到新格式，对象会启动失败。</p><p>这里要分清新输入校验与存量数据迁移。修好入口校验，只能阻止以后继续写入不合规值，不能证明历史记录已经满足要求。公告没有把所有新输入错误都等同为同一种历史迁移故障，排查时也应依据具体值和错误信息判断。</p><p>不宜为了让校验通过，就随意删除 ID 中的字符，或在每次重试时生成全新的 ID。前者可能改变原来的标识关系，后者则会失去同一次操作的去重语义。这是根据幂等机制提出的工程提醒，不是官方提供的数据修复工具。</p><p>如果发现不兼容的历史值，应先确认受影响对象和受支持的修复路径，不要直接清空会话或批量改写数据库。本文没有访问、扫描或修改任何实际对象的数据。</p><h2 id="用同一个-Preview，验证真正的升级过程"><a href="#用同一个-Preview，验证真正的升级过程" class="headerlink" title="用同一个 Preview，验证真正的升级过程"></a>用同一个 Preview，验证真正的升级过程</h2><p>只把新版本部署到一个全新的空 Preview，只能证明空存储的启动路径。官方给出的步骤更具体：先在一个 Worker Preview 部署当前版本并使用它，再把升级后的版本部署到同一个 Preview。</p><p>建议按以下顺序组织一次验证：</p><ol><li>确认 Preview 使用独立的 Durable Object 命名空间和存储，部署当前版本。</li><li>用合成输入创建会话、提交操作，留下旧版本真实写入的状态。</li><li>在不删除该 Preview 的情况下，部署配套的新版本依赖与代码。</li><li>打开此前创建的对象，检查会话读取、后续提交、重复 <code>operationId</code> 和中断后的恢复行为。</li><li>保留迁移与启动错误信息，并演练在新存储格式上向前修复的发布流程。</li></ol><p>这些是基于公告整理的验证步骤，不是本文已经执行的测试。一个正常样本通过，也不能覆盖全部历史数据特征；如需验证特殊旧值，应在隔离测试样本中进行。</p><p>Preview 资源文档说明，同一 Worker 内定义、没有 <code>script_name</code> 的 Durable Object 类，会为各 Preview 自动获得独立的命名空间和存储；同一个 Preview 的存储在多次部署之间保留，删除 Preview 时则会删除。这正是“先旧版写入，再原地升级”能验证迁移的基础。</p><p>若代码通过 <code>env</code> 访问 Durable Object 绑定，还需要在 Preview 配置中声明该绑定。不能把“Preview 自动隔离”扩写成所有命名绑定、外部资源都会自动复制。尤其是使用 <code>cf</code> 配置的项目，资源文档明确区分了 <code>ctx.exports</code> 与指向已部署 Worker 的命名绑定，应按实际访问路径核对目标。</p><h2 id="发布准备要同时覆盖代码和状态"><a href="#发布准备要同时覆盖代码和状态" class="headerlink" title="发布准备要同时覆盖代码和状态"></a>发布准备要同时覆盖代码和状态</h2><p>这次升级的实践启示是，把依赖版本、持久化格式和恢复方案放在同一份发布检查中。升级前不仅要保存可重建的旧代码，还应清楚哪些对象可能被新版本激活，如何发现迁移失败，以及发生问题时由谁发布兼容新格式的修复。</p><p>备份也不能只停留在“已经有一份副本”。若团队有数据备份与恢复流程，应在隔离环境确认副本对应的格式、恢复目标和读取版本。本文没有据此声称平台提供了某种自动降级、统一快照或一键恢复能力。</p><p>本次没有安装 Agents SDK、变更项目依赖、部署 Preview、调用模型或执行数据迁移。博客发布与这些操作无关；文中的版本组合和风险边界来自官方公告与对应文档。</p><h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>有状态 agent 的升级，改变的可能是以后每次唤醒都要读取的记录格式。能恢复旧代码，不代表旧代码仍能解释新数据。对 Agents SDK 0.35.1，先验证旧状态如何迁移、依赖如何配套，以及新格式上如何向前修复，比预设“出问题再回滚”更可靠。</p><h2 id="参考来源"><a href="#参考来源" class="headerlink" title="参考来源"></a>参考来源</h2><ul><li><a href="https://developers.cloudflare.com/changelog/post/2026-12-08-pi-harness-pi-1-8/">Cloudflare：2026 年 12 月 8 日 Agents SDK、Pi 1.8 与 OpenCode 2.4 更新公告</a></li><li><a href="https://github.com/cloudflare/agents/releases/tag/agents%400.35.1">Agents SDK：agents@0.35.1 发布记录</a></li><li><a href="https://developers.cloudflare.com/agents/harnesses/pi/">Cloudflare：PiHarness 的存储、生命周期与版本兼容要求</a></li><li><a href="https://github.com/earendil-works/pi/blob/v1.8.0/packages/durable/CHANGELOG.md#180---2026-12-03">Pi Durable 1.8.0：固定版本变更记录</a></li><li><a href="https://developers.cloudflare.com/workers/previews/resources/#durable-objects">Cloudflare：Preview 中 Durable Objects 的隔离、绑定与存储持久性</a></li></ul>]]></content>
+      
+      
+      <categories>
+          
+          <category> AI </category>
+          
+          <category> 工程实践 </category>
+          
+      </categories>
+      
+      
+        <tags>
+            
+            <tag> Cloudflare </tag>
+            
+            <tag> Durable Objects </tag>
+            
+            <tag> Agents SDK </tag>
+            
+            <tag> Pi </tag>
+            
+            <tag> 数据迁移 </tag>
+            
+        </tags>
+      
+    </entry>
+    
+    
+    
+    <entry>
       <title>Basin SQL 降低查询延迟：缓存元数据，为什么仍要每次访问 Catalog</title>
       <link href="/2026/12/08/2026-BasinSQL%E5%85%83%E6%95%B0%E6%8D%AE%E7%BC%93%E5%AD%98%E4%B8%8E%E6%9F%A5%E8%AF%A2%E5%BB%B6%E8%BF%9F/"/>
       <url>/2026/12/08/2026-BasinSQL%E5%85%83%E6%95%B0%E6%8D%AE%E7%BC%93%E5%AD%98%E4%B8%8E%E6%9F%A5%E8%AF%A2%E5%BB%B6%E8%BF%9F/</url>
