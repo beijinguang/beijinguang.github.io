@@ -4,6 +4,41 @@
   
     
     <entry>
+      <title>VS Code 1.150 多仓库 Agent：自定义指令仍只从默认文件夹加载</title>
+      <link href="/2026/12/11/2026-VSCode150%E5%A4%9A%E6%A0%B9Agent%E5%B7%A5%E4%BD%9C%E5%8C%BA%E4%B8%8E%E6%8C%87%E4%BB%A4%E8%BE%B9%E7%95%8C/"/>
+      <url>/2026/12/11/2026-VSCode150%E5%A4%9A%E6%A0%B9Agent%E5%B7%A5%E4%BD%9C%E5%8C%BA%E4%B8%8E%E6%8C%87%E4%BB%A4%E8%BE%B9%E7%95%8C/</url>
+      
+        <content type="html"><![CDATA[<p>前端、服务端和共享类型分别放在几个仓库时，一次接口调整往往需要跨目录协作。VS Code 1.150 为 Agents window 增加了实验性的多根工作区支持，一个本地会话可以同时处理多个文件夹和 Git 仓库。但有一条限制需要先看清：<code>AGENTS.md</code> 和 <code>.github/copilot-instructions.md</code> 目前只从工作区的默认文件夹加载。</p><p>官方 GitHub 发布记录显示，1.150.0 发布于 UTC 2026 年 12 月 9 日 10:54，对应北京时间当日 18:54，处于本文写作时向前 48 小时的窗口内。版本本身属于 Stable，不代表其中标注为 Experimental 的多根 Agent 功能已经取消实验状态。</p><span id="more"></span><h2 id="背景：新增的是-Agent-会话能力"><a href="#背景：新增的是-Agent-会话能力" class="headerlink" title="背景：新增的是 Agent 会话能力"></a>背景：新增的是 Agent 会话能力</h2><p>VS Code 编辑器本来就有多根工作区，本次新闻不是它第一次能打开多个目录。变化在于 Agents window：同一个本地 Agent 会话可以把多个目录作为任务范围，既能临时添加，也能保存成经常复用的工作区。</p><p>这可以减少跨仓库任务中反复切换会话的成本。例如，Agent 在修改 API 返回结构时，可以同时查看客户端调用和共享类型。但一个会话看到更多代码，不意味着这些仓库已经合并，也不意味着规则、分支和验证流程会自动统一。</p><p>当前范围也不能扩写到所有执行环境。发布说明把多根会话限定为本机 local sessions，不适用于远程 agent hosts、Dev Containers 或 Cloud sessions。普通编辑器窗口已有的多根能力，也不能直接拿来推断 Agents window 的全部行为。</p><h2 id="临时加目录与保存工作区，是两条路径"><a href="#临时加目录与保存工作区，是两条路径" class="headerlink" title="临时加目录与保存工作区，是两条路径"></a>临时加目录与保存工作区，是两条路径</h2><p>官方说明，发送第一个请求之前，或本地聊天已经运行时，都可以通过 Add Context &gt; Folder 加入文件夹。这个临时多文件夹会话不要求先启用工作区设置；添加的文件夹可以移除，但不能从会话中移除默认文件夹。</p><p>如果经常同时处理同一组项目，可以创建命名的 <code>.code-workspace</code> 工作区，配置图标、颜色和默认文件夹，并按工作区组织会话。它需要 <code>sessions.workspaces.enabled</code> 设置。当前指南说明，该设置在 Stable 默认关闭、Insiders 默认开启，不能把“可以临时加目录”理解为所有持久工作区入口默认都已启用。</p><p>两种路径解决的问题不同：前者为一次任务补充范围，后者保存可复用的项目组合。团队试用时，应先确认自己要验证哪条路径，避免把某个入口没有出现，误判为所有多目录会话都不可用。</p><h2 id="默认文件夹，还是自动指令的来源"><a href="#默认文件夹，还是自动指令的来源" class="headerlink" title="默认文件夹，还是自动指令的来源"></a>默认文件夹，还是自动指令的来源</h2><p>默认文件夹不只是列表中排在前面的目录。官方指南说明，它决定 Agent 的工作目录、基础分支目标，以及自定义指令的来源；命名工作区可以在 Edit Workspace 中通过 Set Default 调整默认文件夹。</p><p>本次发布说明特别指出，<code>AGENTS.md</code> 与 <code>.github/copilot-instructions.md</code> 只从默认文件夹加载。因此，把第二个仓库加入会话，不应被当作它自己的这两份文件也已经自动进入指令上下文。</p><p>假设默认目录是前端仓库，它规定使用某个包管理器；后端仓库则有不同的测试命令和禁止修改的生成目录。Agent 即使能够读取后端源码，也不能据此断定这些后端约束已经自动加载。这是文件可见性与自动指令发现的区别。</p><p>一种可考虑的任务组织方式，是在开始编辑前，要求 Agent 列出各目录、所属仓库及对应规则文件，再明确读取与当前任务有关的约束，并按路径区分适用范围。不要把几个仓库的规则简单拼成一份全局规范；它们可能对构建、格式化或生成代码有不同要求。</p><p>上述做法是基于官方限制提出的工程建议，并非声称手动附加规则后，就会获得新的自动优先级或强制执行机制。指令仍不能代替实际权限与工具限制，也不能把默认目录视为安全沙箱边界。</p><h2 id="一个会话，不是一笔跨仓库提交"><a href="#一个会话，不是一笔跨仓库提交" class="headerlink" title="一个会话，不是一笔跨仓库提交"></a>一个会话，不是一笔跨仓库提交</h2><p>Agents window 的 Changes 页可以按 Git 仓库过滤、提交或丢弃变更，便于分别审查。工作区还可以在 Agents window 与编辑器窗口之间，通过 Open in Agents 和 Open in Editor 交接。</p><p>这些入口让跨仓库工作更集中，但各仓库的提交与集成仍需要分别管理。前端和后端同时出现在一个会话里，不代表一次提交能把它们变成一个原子发布单元。</p><p>例如，后端新增字段、客户端开始依赖它时，应继续考虑部署先后和兼容窗口。即使两边的代码修改都通过了单仓库测试，也应验证目标版本组合，而不能把 Agent 给出的统一任务摘要当作跨仓库集成已经完成。</p><h2 id="为每个仓库建-worktree，也有例外"><a href="#为每个仓库建-worktree，也有例外" class="headerlink" title="为每个仓库建 worktree，也有例外"></a>为每个仓库建 worktree，也有例外</h2><p>多文件夹会话提供不同的工作目录隔离方式，当前官方指南区分如下：</p><table><thead><tr><th>方式</th><th>改动落点与边界</th></tr></thead><tbody><tr><td>当前文件夹</td><td>直接使用现有文件，包括未提交改动；独立聊天不会自动隔离同一目录</td></tr><tr><td>New Worktree</td><td>先为默认文件夹创建 worktree；编辑另一个 Git 仓库前会提示是否移入新的 worktree</td></tr><tr><td>New Worktree All Folders</td><td>提前为会话中的每个 Git 仓库创建独立 worktree；需要启用工作区设置</td></tr><tr><td>非 Git 文件夹</td><td>不会因选择所有文件夹 worktree 而获得 Git 隔离，仍会原地编辑</td></tr></tbody></table><p>官方还说明，在多文件夹模式下，只有默认文件夹的基础分支可以在该入口中选择。因此，不能因为选择了“所有文件夹”，就假设所有仓库都从同一个预想分支或提交点开始。操作前仍应核对各仓库的实际路径、分支和起点。</p><p>新的 worktree 从已提交内容建立，原目录的未提交、未跟踪文件不会自动复制过去。被 Git 忽略的依赖与本地配置也通常不在新 worktree 中，需要按项目要求准备。不要因 Agent 看不到某份未提交文件，就贸然清理原目录或改写仓库历史。</p><p>隔离还需要看范围。worktree 分开的是工作文件，不是 Agent 对机器或外部服务的全部访问能力。官方指南明确提醒，端口、数据库等外部资源仍可能共享；通过符号链接访问的文件也可能回到原目录。权限级别、操作系统沙箱与测试资源隔离，需要独立检查。</p><h2 id="实践：让任务范围与验证结果都按仓库落地"><a href="#实践：让任务范围与验证结果都按仓库落地" class="headerlink" title="实践：让任务范围与验证结果都按仓库落地"></a>实践：让任务范围与验证结果都按仓库落地</h2><p>试用时，可以选择一项边界明确的接口调整，只加入确实需要的目录。开始前确认默认文件夹，读取各仓库的适用规则，并记录每个 Git 仓库的起始状态；如果希望保留现有未提交工作，也要明确使用当前目录还是新 worktree。</p><p>编辑后，按仓库检查完整差异，包括新增和未跟踪文件，再运行各自的类型检查、测试和构建。共享接口发生变化时，还应补一组跨仓库的调用验证，而不是只统计某一个窗口里显示了多少行改动。</p><p>集成阶段，分别保留各仓库的提交与验证结果，说明它们之间的版本依赖。若任务只完成了一部分，就让状态清楚地停留在“部分完成”，不要因为所有目录属于同一个工作区，就把它们包装成一个可以一起发布的结果。</p><p>这些是根据官方机制整理的实践建议。本文未升级 VS Code、创建或清理 worktree、调整编辑器设置，也没有在实际多仓库项目中运行该实验功能。博客自身的发布验证不等于对 VS Code 功能的端到端测试。</p><h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>多根 Agent 工作区减少了跨项目查看与修改的切换成本，但没有自动合并各仓库的规则、分支与发布责任。试用 VS Code 1.150 时，先确认默认文件夹加载了什么，再核对每个仓库的改动位置和验证结果。会话可以统一，约束与证据仍应精确到各自的代码范围。</p><h2 id="参考来源"><a href="#参考来源" class="headerlink" title="参考来源"></a>参考来源</h2><ul><li><a href="https://github.com/microsoft/vscode/releases/tag/1.150.0">VS Code 1.150.0：官方发布记录</a></li><li><a href="https://code.visualstudio.com/updates/v1_150#multi-root-workspace-support-experimental">VS Code 1.150：多根工作区实验功能发布说明</a></li><li><a href="https://github.com/microsoft/vscode-docs/blob/main/release-notes/v1_150.md">官方发布说明源文件</a></li><li><a href="https://code.visualstudio.com/docs/agents/run/agents-window#_work-across-multiple-folders-and-workspaces">VS Code：Agents window 的多文件夹与工作区使用指南</a></li><li><a href="https://code.visualstudio.com/docs/agents/run/worktrees">VS Code：Agent worktree 的起点、隔离与集成边界</a></li></ul>]]></content>
+      
+      
+      <categories>
+          
+          <category> 开发工具 </category>
+          
+          <category> 工程实践 </category>
+          
+      </categories>
+      
+      
+        <tags>
+            
+            <tag> AI Agent </tag>
+            
+            <tag> VS Code </tag>
+            
+            <tag> 多根工作区 </tag>
+            
+            <tag> Git worktree </tag>
+            
+            <tag> 工程协作 </tag>
+            
+        </tags>
+      
+    </entry>
+    
+    
+    
+    <entry>
       <title>GitHub Actions 日志密钥扫描正式可用：有告警，不等于凭据已失效</title>
       <link href="/2026/12/10/2026-GitHubActions%E6%97%A5%E5%BF%97%E5%AF%86%E9%92%A5%E6%89%AB%E6%8F%8F%E4%B8%8E%E5%91%8A%E8%AD%A6%E8%BE%B9%E7%95%8C/"/>
       <url>/2026/12/10/2026-GitHubActions%E6%97%A5%E5%BF%97%E5%AF%86%E9%92%A5%E6%89%AB%E6%8F%8F%E4%B8%8E%E5%91%8A%E8%AD%A6%E8%BE%B9%E7%95%8C/</url>
