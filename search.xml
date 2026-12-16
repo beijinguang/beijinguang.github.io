@@ -4,6 +4,41 @@
   
     
     <entry>
+      <title>Workers 新增 TLS 密钥交换组：怎样识别后量子连接，又不误读结果</title>
+      <link href="/2026/12/16/2026-Workers%E5%90%8E%E9%87%8F%E5%AD%90TLS%E8%AF%86%E5%88%AB%E4%B8%8E%E6%8F%A1%E6%89%8B%E8%BE%B9%E7%95%8C/"/>
+      <url>/2026/12/16/2026-Workers%E5%90%8E%E9%87%8F%E5%AD%90TLS%E8%AF%86%E5%88%AB%E4%B8%8E%E6%8F%A1%E6%89%8B%E8%BE%B9%E7%95%8C/</url>
+      
+        <content type="html"><![CDATA[<p>浏览器支持后量子密钥交换，不代表访问某个站点时一定协商到了对应算法；一次请求没有返回相关元数据，也不能据此断定它使用了传统算法。要观察迁移进度，首先需要知道这次连接实际用了什么。</p><p>Cloudflare 在 2026 年 12 月 15 日公布了 Workers 的新属性 <code>request.cf.tlsClientKeyExchangeGroup</code>。它报告客户端与 Cloudflare 协商出的 TLS 密钥交换组，使开发者可以按请求记录结果、选择响应或展示提示。这个字段增加了应用层的可见性，但读取它时，TLS 握手已经结束。</p><span id="more"></span><h2 id="背景：客户端能力、协商结果和应用策略是三件事"><a href="#背景：客户端能力、协商结果和应用策略是三件事" class="headerlink" title="背景：客户端能力、协商结果和应用策略是三件事"></a>背景：客户端能力、协商结果和应用策略是三件事</h2><p>判断一个浏览器是否支持某种密钥交换方式，与判断当前连接是否采用它，所需依据不同。用户代理字符串可以描述客户端，却不能替代本次握手的协商结果。</p><p>新属性提供的是后者。官方文档以 <code>X25519MLKEM768</code> 为例，表示连接使用了结合 X25519 与 ML-KEM-768 的混合后量子密钥交换；<code>X25519</code>、<code>P-256</code> 则是传统密钥交换组的例子。</p><p>这里观察的是密钥交换这一环节，不宜把一个组名扩展成“整站已经完成后量子迁移”的证明。尤其是代理架构中，客户端到 Cloudflare 和 Cloudflare 到源站是不同连接。前一段协商到混合后量子组，并不能说明后一段也采用了同样方式。</p><h2 id="先保留原始值，再进行分类"><a href="#先保留原始值，再进行分类" class="headerlink" title="先保留原始值，再进行分类"></a>先保留原始值，再进行分类</h2><p>官方公告和请求 API 文档列出的几个值，不能简单压成“安全”和“不安全”两个标签。</p><table><thead><tr><th>Workers 属性值</th><th>官方说明</th><th>应用处理时应注意</th></tr></thead><tbody><tr><td><code>X25519MLKEM768</code></td><td>使用 X25519 与 ML-KEM-768 的混合后量子密钥交换</td><td>只描述当前客户端连接，不覆盖回源连接</td></tr><tr><td><code>X25519</code>、<code>P-256</code></td><td>使用传统密钥交换</td><td>不等于客户端永远不支持后量子方式</td></tr><tr><td><code>UNK</code></td><td>使用了 TLS，但未报告组名</td><td>不能据此证明使用了传统密钥交换</td></tr><tr><td><code>NONE</code></td><td>未使用命名组，例如 TLS 1.2 的 RSA 密钥交换</td><td>不应混同为“没有 TLS”</td></tr><tr><td>属性不存在，即 <code>undefined</code></td><td>该请求的客户端 TLS 元数据不可用</td><td>应保留“不可用”状态，不补成传统算法</td></tr></tbody></table><p>如果未来出现未识别的新组名，也应保留原始值，等待更新分类规则。仅因为字符串没有命中当前已知的后量子组，就直接将它归为传统算法，会把数据认识不足变成确定结论。</p><p>这是一项工程上的保守处理建议，并不是 Cloudflare 宣布所有应用都必须采用同一套分类方式。用于浏览器提示的示例，与用于长期统计或访问决策的规则，可以有不同的设计要求。</p><h2 id="一个保守的分类函数"><a href="#一个保守的分类函数" class="headerlink" title="一个保守的分类函数"></a>一个保守的分类函数</h2><p>下面的 JavaScript 只演示已知值分类，可将 <code>request.cf?.tlsClientKeyExchangeGroup</code> 作为输入。它不是完整的算法注册表，也不是可直接替代 TLS 策略的安全门禁。</p><figure class="highlight js"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">function</span> <span class="title function_">classifyKeyExchange</span>(<span class="params">group</span>) &#123;</span><br><span class="line">  <span class="keyword">if</span> (group == <span class="literal">null</span> || group === <span class="string">&quot;&quot;</span>) <span class="keyword">return</span> <span class="string">&quot;unavailable&quot;</span>;</span><br><span class="line">  <span class="keyword">if</span> (group === <span class="string">&quot;UNK&quot;</span>) <span class="keyword">return</span> <span class="string">&quot;unknown&quot;</span>;</span><br><span class="line">  <span class="keyword">if</span> (group === <span class="string">&quot;NONE&quot;</span>) <span class="keyword">return</span> <span class="string">&quot;no-named-group&quot;</span>;</span><br><span class="line">  <span class="keyword">if</span> (group === <span class="string">&quot;X25519MLKEM768&quot;</span>) <span class="keyword">return</span> <span class="string">&quot;hybrid-pq&quot;</span>;</span><br><span class="line">  <span class="keyword">if</span> (group === <span class="string">&quot;X25519&quot;</span> || group === <span class="string">&quot;P-256&quot;</span>) <span class="keyword">return</span> <span class="string">&quot;classical&quot;</span>;</span><br><span class="line">  <span class="keyword">return</span> <span class="string">&quot;unknown&quot;</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure><p>函数将未识别值留在 <code>unknown</code>，而不是自动拒绝或放行。实际系统可同时保存原始组名和分类结果，并给分类规则记录版本。这样新增组名或调整识别逻辑时，仍能重新分析旧数据。</p><p>这里兼容空字符串，是考虑到另一个接口的表示差异：规则语言中的 <code>cf.tls_client_key_exchange_group</code> 在客户端 TLS 元数据不可用时返回空字符串，而 Workers 属性可能不存在。把不同接口汇入同一份报表时，应先统一语义，不能直接比较字段是否“非空”。</p><h2 id="Worker-可以改变响应，不能回到握手之前"><a href="#Worker-可以改变响应，不能回到握手之前" class="headerlink" title="Worker 可以改变响应，不能回到握手之前"></a>Worker 可以改变响应，不能回到握手之前</h2><p>官方明确指出，Worker 执行时连接已经建立。读取组名后返回一条提示、不同的 HTML 或一个拒绝响应，只会改变应用响应，不能将已完成的传统密钥交换升级为后量子密钥交换。</p><p>这一时间顺序决定了策略放置的位置。若要求每条连接都满足指定 TLS 条件，应在握手所在的配置层实施；Cloudflare 公告建议使用区域的 TLS 设置，而不是指望 Worker 在请求路径上补救。</p><p>规则引擎的字段也有同样边界。它可以与 HTTP 请求路径组合，用于请求级处理，但规则文档说明，这类规则作用于 TLS 握手之后。握手时尚未获得的应用层路径，不能被当作已经参与了此前的协商。</p><p>因此，应用层检测更适合承担观察、提示和明确限定的请求处理职责。若只是因为返回了一个 <code>403</code>，就记录为“这次没有建立传统 TLS 连接”，统计结论仍然是错的。</p><h2 id="浏览器提示还涉及内容类型、缓存和用户体验"><a href="#浏览器提示还涉及内容类型、缓存和用户体验" class="headerlink" title="浏览器提示还涉及内容类型、缓存和用户体验"></a>浏览器提示还涉及内容类型、缓存和用户体验</h2><p>Cloudflare 提供的完整提示示例不只是检查组名。它还限制只向识别为浏览器的客户端展示、只处理 HTML，并跳过未知或缺失的组值；用户可以关闭提示，示例通过 Cookie 保存关闭状态。</p><p>示例还为加入提示后的响应设置 <code>Cache-Control: private, no-store</code>。这提醒开发者，按连接属性修改页面时，也要检查缓存行为，避免带有个性化提示的响应被不恰当地复用。这里描述的是官方示例中的处理，不代表只加一条响应头就完成了所有缓存设计。</p><p>用户代理判断也应限于提示体验，不应因此获得身份或权限判断的职责。对 API、爬虫和其他非交互客户端，未经评估就注入页面内容或实施阻断，可能改变原有协议约定。</p><h2 id="实践：先做观测，再决定是否调整策略"><a href="#实践：先做观测，再决定是否调整策略" class="headerlink" title="实践：先做观测，再决定是否调整策略"></a>实践：先做观测，再决定是否调整策略</h2><p>这项更新可以先用于了解流量中实际协商出的组别。官方公告说明，同类信息也可在规则字段及 HTTP 请求日志的 <code>ClientTLSKeyExchangeGroup</code> 中读取。接入前要核对各接口的缺失值表示，并在统计中分别保留未知、不可用和未使用命名组的情况。</p><p>如果只统计已知组，再把后量子连接数除以这个子集，就应明确分母口径，不能将结果直接写成全部访问的覆盖率。还可以观察客户端类型、时间区间和请求来源变化，避免把流量构成变化误认成迁移效果。</p><p>本地测试应至少覆盖混合后量子组、已知传统组、<code>UNK</code>、<code>NONE</code>、缺失值和新组名。本文的分类函数只进行纯逻辑验证，不代表已经验证 Cloudflare 线上协商。官方请求文档还提示，仪表盘或 Playground 预览编辑器中没有 <code>request.cf</code>，在那里读不到字段不能直接解释为真实访客没有使用后量子方式。</p><p>涉及访问限制时，应另行评估兼容性、握手层要求和恢复方案，再按项目授权流程实施。本文没有部署 Workers，也没有修改任何 TLS、WAF 或回源设置。</p><h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p><code>tlsClientKeyExchangeGroup</code> 让应用能更直接地读取一次连接的密钥交换结果。正确使用它，需要同时保留特殊值的语义、客户端与回源连接的区别，以及握手先于 Worker 执行的顺序。</p><p>把这些范围说清楚后，连接提示和迁移统计才有可靠的解释基础。字段可以帮助发现问题，但应用响应不能倒过来改变已经完成的握手。</p><h2 id="参考来源"><a href="#参考来源" class="headerlink" title="参考来源"></a>参考来源</h2><ul><li><a href="https://developers.cloudflare.com/changelog/post/2026-12-15-tls-client-key-exchange-group/">Cloudflare 官方更新：Detect post-quantum TLS connections in Workers</a>，公告日期为 2026 年 12 月 15 日。</li><li><a href="https://developers.cloudflare.com/workers/runtime-apis/request/#incomingrequestcfproperties">Workers Request API：IncomingRequestCfProperties</a>，用于核对字段值、缺失语义、连接范围和预览环境限制。</li><li><a href="https://developers.cloudflare.com/ruleset-engine/rules-language/fields/reference/cf.tls_client_key_exchange_group/">规则字段：cf.tls_client_key_exchange_group</a>，用于核对规则端的空字符串与握手后处理边界。</li><li><a href="https://developers.cloudflare.com/workers/examples/post-quantum-tls-notice/">官方示例：Warn visitors without post-quantum TLS</a>，用于核对浏览器提示、Cookie 和响应缓存处理。</li></ul>]]></content>
+      
+      
+      <categories>
+          
+          <category> 开发工具 </category>
+          
+          <category> 工程实践 </category>
+          
+      </categories>
+      
+      
+        <tags>
+            
+            <tag> TLS </tag>
+            
+            <tag> Cloudflare Workers </tag>
+            
+            <tag> 可观测性 </tag>
+            
+            <tag> 边缘计算 </tag>
+            
+            <tag> 后量子密码学 </tag>
+            
+        </tags>
+      
+    </entry>
+    
+    
+    
+    <entry>
       <title>npm 拟终止绕过 2FA 的令牌直接发布：CI 该迁移到哪条路</title>
       <link href="/2026/12/15/2026-npm%E6%8B%9F%E7%BB%88%E6%AD%A2%E7%BB%95%E8%BF%872FA%E7%9B%B4%E6%8E%A5%E5%8F%91%E5%B8%83%E4%B8%8ECI%E8%BF%81%E7%A7%BB/"/>
       <url>/2026/12/15/2026-npm%E6%8B%9F%E7%BB%88%E6%AD%A2%E7%BB%95%E8%BF%872FA%E7%9B%B4%E6%8E%A5%E5%8F%91%E5%B8%83%E4%B8%8ECI%E8%BF%81%E7%A7%BB/</url>
