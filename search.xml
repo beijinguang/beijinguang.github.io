@@ -4,6 +4,41 @@
   
     
     <entry>
+      <title>GitHub MCP 新增质量发现列表：先盘点，再决定修什么</title>
+      <link href="/2026/12/18/2026-GitHubMCP%E4%BB%A3%E7%A0%81%E8%B4%A8%E9%87%8F%E5%88%97%E8%A1%A8%E4%B8%8E%E5%88%86%E6%89%B9%E6%B2%BB%E7%90%86/"/>
+      <url>/2026/12/18/2026-GitHubMCP%E4%BB%A3%E7%A0%81%E8%B4%A8%E9%87%8F%E5%88%97%E8%A1%A8%E4%B8%8E%E5%88%86%E6%89%B9%E6%B2%BB%E7%90%86/</url>
+      
+        <content type="html"><![CDATA[<p>让编码 Agent 修复一个已知问题，与让它先找出仓库里有哪些待处理问题，是两种不同任务。前者可以从编号开始，后者需要一个可筛选、可翻页的清单入口。缺少这一步，维护者仍要先去页面查编号，再把上下文交给 Agent。</p><p>GitHub 在 2026 年 12 月 17 日 21:38 UTC，即北京时间 12 月 18 日 05:38，宣布 GitHub MCP server 新增 <code>list_code_quality_findings</code>。它可以列出仓库中开放或已驳回的 Code Quality 发现，再将选定编号交给已有的详情工具。这个变化适合用来改善质量债务的盘点与分批处理，而非直接扩大自动修改范围。</p><span id="more"></span><h2 id="背景：先有发现，才有可供读取的列表"><a href="#背景：先有发现，才有可供读取的列表" class="headerlink" title="背景：先有发现，才有可供读取的列表"></a>背景：先有发现，才有可供读取的列表</h2><p>GitHub Code Quality 用于发现可靠性、可维护性等代码质量问题。官方文档区分了规则分析与 AI 分析，也介绍了代码覆盖率能力，但这些信息并不都属于本次新增工具的输出。</p><p><code>list_code_quality_findings</code> 读取的是质量发现列表。它不是代码扫描安全告警的通用入口，不是覆盖率报表接口，也不是调用后立即对仓库重新扫描的命令。</p><p>官方公告给出的使用前提包括：在 MCP 配置中启用 <code>code_quality</code> toolset，仓库已经启用 GitHub Code Quality，调用者有权查看相应发现。该产品可用于 GitHub Team 和 GitHub Enterprise Cloud，不适用于 GitHub Enterprise Server。连接上 MCP server，不能替代产品启用和访问授权。</p><h2 id="从指定编号，变成先发现再读详情"><a href="#从指定编号，变成先发现再读详情" class="headerlink" title="从指定编号，变成先发现再读详情"></a>从指定编号，变成先发现再读详情</h2><p>此前已有的 <code>get_code_quality_finding</code> 要求提供仓库和 <code>findingNumber</code>。新增列表工具补上了编号发现环节，使工作流可以先取得一批候选，再逐项读取详情。</p><p>本次核对的官方源码中，列表和详情工具都标记为只读，实际请求也使用 HTTP GET。列表响应包含 <code>findings</code> 与 <code>pageInfo</code>；发现条目可提供编号、状态、位置、规则信息、消息和创建时间。调用者仍应处理缺失或为空的字段，不能假设每条记录都有完整上下文。</p><p>合理的分工是：列表负责定位范围，详情负责补足上下文，代码修改需要单独的任务授权，修复效果则由测试和后续分析确认。一个可读取的发现，不自动构成修改、提交或合并代码的许可。</p><h2 id="状态、时间排序和分页要分别指定"><a href="#状态、时间排序和分页要分别指定" class="headerlink" title="状态、时间排序和分页要分别指定"></a>状态、时间排序和分页要分别指定</h2><p>官方工具 schema 对参数有明确约束：</p><table><thead><tr><th>参数</th><th>作用</th><th>使用时注意</th></tr></thead><tbody><tr><td><code>owner</code>、<code>repo</code></td><td>指定仓库，均为必填</td><td>不要只依赖模糊的“当前项目”</td></tr><tr><td><code>state</code></td><td><code>open</code> 或 <code>dismissed</code>，默认 <code>open</code></td><td>已驳回不等于已修复</td></tr><tr><td><code>direction</code></td><td><code>desc</code> 或 <code>asc</code>，按创建时间排序</td><td>新旧顺序不是严重程度排序</td></tr><tr><td><code>perPage</code></td><td>每页结果数量，1 至 100</td><td>单页返回不是仓库总量</td></tr><tr><td><code>after</code></td><td>使用上次响应提供的游标</td><td>不能自行拼造或按页号递增</td></tr></tbody></table><p>例如，下面是交给 <code>list_code_quality_findings</code> 的首轮参数示意，不是新的 REST 请求体，也没有在本文中对真实仓库执行：</p><figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;owner&quot;</span><span class="punctuation">:</span> <span class="string">&quot;example-org&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;repo&quot;</span><span class="punctuation">:</span> <span class="string">&quot;example-service&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;state&quot;</span><span class="punctuation">:</span> <span class="string">&quot;open&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;direction&quot;</span><span class="punctuation">:</span> <span class="string">&quot;desc&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;perPage&quot;</span><span class="punctuation">:</span> <span class="number">10</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure><p>它表达的是“查看最新的一页开放发现，最多十条”，没有表达“最严重的十条”。如果目标是处理长期积压，可以从旧到新读取，再结合具体规则、位置和业务影响确定优先级。</p><p><code>dismissed</code> 也值得单独保留。驳回问题可能有项目背景或判断理由，不能在报表中直接并入“修复完成”。同样，只查询开放状态，当然不能据此判断已驳回发现是否存在。</p><h2 id="怎样把分页结果用于批量治理"><a href="#怎样把分页结果用于批量治理" class="headerlink" title="怎样把分页结果用于批量治理"></a>怎样把分页结果用于批量治理</h2><p>官方输出 schema 的 <code>pageInfo</code> 包含 <code>hasNextPage</code> 等字段，并可提供 <code>nextCursor</code>。继续读取时，应使用响应中的游标作为下一次 <code>after</code>，同时保留仓库、状态和排序条件。</p><p>若只读第一页，报告就应明确写成当前页结果。需要完整盘点时，应持续翻页直至没有下一页；中途失败则保留“未完成”状态，而不是将已读数量当作仓库总量。</p><p>列表还可能在治理期间变化。工程上可以记录读取时间、筛选条件与发现编号，按“仓库加编号”组织后续任务，避免把不同批次的结果无条件相加。这里是批量处理建议，并非官方接口承诺遍历期间具有固定快照语义。</p><p>处理范围也应有上限。一次列出很多发现，不意味着一次任务就适合修复全部。较稳妥的试点，是先选择少量、相互独立且能够测试的问题，读取详情后再决定是否继续。</p><h2 id="空列表、工具不可见和请求失败要分开解释"><a href="#空列表、工具不可见和请求失败要分开解释" class="headerlink" title="空列表、工具不可见和请求失败要分开解释"></a>空列表、工具不可见和请求失败要分开解释</h2><p>工具不可见时，先核对客户端发现到的工具集合、server 版本或配置，以及 <code>code_quality</code> 是否启用。工具已可调用却请求失败时，再检查调用身份、仓库访问、产品可用范围和返回错误。</p><p>只有一次成功读取返回空结果，才适合解释为当前仓库和筛选条件下没有返回发现。它不证明仓库刚刚完成全量分析，也不证明其他分析类型、未覆盖代码或尚未产生结果的部分不存在问题。</p><p>读取权限也不应被放大。官方 README 列出了相应 OAuth scope 信息，但不同认证方式的配置要按官方说明核对，不宜为了让一次读取成功，就盲目扩大所有仓库和写入权限。</p><p>若目标只是盘点，可以先限制为列表与详情读取，把修改作为独立阶段。MCP 的只读标记有助于识别工具用途，但不能代替身份权限、客户端工具配置或代码变更审核。</p><h2 id="从读取到修复，还缺哪些验收"><a href="#从读取到修复，还缺哪些验收" class="headerlink" title="从读取到修复，还缺哪些验收"></a>从读取到修复，还缺哪些验收</h2><p>选定发现后，应确认它对应的代码位置、规则含义与当前分支状态。仓库可能已有新提交，历史发现中的行号和上下文未必能直接套用到眼前工作区。</p><p>修复建议应说明为什么要改、影响范围是什么，以及如何验证。对于共享模块，修改一个局部反模式可能影响其他调用者；测试不能仅围绕让发现消失来设计。</p><p>修改后，需要运行适当测试，并等待或按项目流程获取新的质量分析结果。补丁写入成功、Agent 回答“已解决”，以及原发现经后续分析确认消除，是不同阶段，不能相互代替。</p><p>本文只核对公开公告、官方源码与 schema，没有连接读者仓库执行质量查询，没有启用付费功能、触发扫描或修改代码。示例只说明输入结构，接入前仍应以实际 server 暴露的 schema 为准。</p><h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>新增列表工具让 Agent 能从明确的质量发现清单开始工作，减少维护者手工搬运编号。要把它用好，重点是保留筛选条件与分页状态，再把详情读取、修改授权和验证结果分别记录。</p><p>先盘点、再选择处理对象，能让自动化修复任务更容易控制范围，也更容易解释“这次到底解决了什么”。</p><h2 id="参考来源"><a href="#参考来源" class="headerlink" title="参考来源"></a>参考来源</h2><ul><li><a href="https://github.blog/changelog/2026-12-17-list-github-code-quality-findings-with-the-github-mcp-server/">GitHub 官方公告</a>，发布于 2026 年 12 月 17 日 21:38 UTC。</li><li><a href="https://github.com/github/github-mcp-server/blob/f93e28a5369e3519df8a5edbad0cb7e1df10a76b/pkg/github/code_quality.go">GitHub MCP server 官方工具实现</a>，固定到本次核对的提交，用于核对只读操作和列表、详情的分工。</li><li><a href="https://github.com/github/github-mcp-server/blob/f93e28a5369e3519df8a5edbad0cb7e1df10a76b/pkg/github/__toolsnaps__/list_code_quality_findings.snap">列表工具的官方 schema 快照</a>，用于核对输入范围、游标分页和输出字段。</li><li><a href="https://docs.github.com/code-security/concepts/code-quality/code-quality">GitHub Docs：GitHub Code Quality</a>，用于核对产品用途、分析类型和可用范围。</li></ul>]]></content>
+      
+      
+      <categories>
+          
+          <category> 开发工具 </category>
+          
+          <category> 工程实践 </category>
+          
+      </categories>
+      
+      
+        <tags>
+            
+            <tag> 软件工程 </tag>
+            
+            <tag> Agent </tag>
+            
+            <tag> Code Quality </tag>
+            
+            <tag> GitHub MCP </tag>
+            
+            <tag> 代码质量 </tag>
+            
+        </tags>
+      
+    </entry>
+    
+    
+    
+    <entry>
       <title>Workers 入站 UDP 公测：保留数据报边界，怎样把会话交给 Durable Objects</title>
       <link href="/2026/12/17/2026-Workers%E5%85%A5%E7%AB%99UDP%E5%85%AC%E6%B5%8B%E4%B8%8E%E4%BC%9A%E8%AF%9D%E8%B7%AF%E7%94%B1/"/>
       <url>/2026/12/17/2026-Workers%E5%85%A5%E7%AB%99UDP%E5%85%AC%E6%B5%8B%E4%B8%8E%E4%BC%9A%E8%AF%9D%E8%B7%AF%E7%94%B1/</url>
